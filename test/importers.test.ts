@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { extractNextDataDesign, extractOpenGraph, guessCategory, looksBlocked, looksUnavailable, makerWorldImporter, mapDesign, parseMakerWorldUrl } from '../server/lib/importers/makerworld'
+import { extractNextDataDesign, extractOpenGraph, looksBlocked, looksUnavailable, makerWorldImporter, mapDesign, parseMakerWorldUrl } from '../server/lib/importers/makerworld'
 import { extractUrl, findImporter, ImportBlockedError, ImportUnavailableError } from '../server/lib/importers'
 import { decodeBookmarkletData, makerWorldBookmarklet } from '../app/utils/bookmarklet'
 import { htmlToText } from '../server/lib/importers/text'
@@ -41,9 +41,6 @@ describe('mapDesign', () => {
     expect(draft.externalId).toBe('3029073')
     expect(draft.title).toMatch(/scraper/i)
     expect(draft.sourceUrl).toBe('https://makerworld.com/en/models/3029073-bambu-scraper-handle-v3')
-    expect(draft.designer).toBeTruthy()
-    expect(draft.designerUrl).toMatch(/^https:\/\/makerworld\.com\/en\/@/)
-    expect(draft.license).toBe('Standard Digital File License')
   })
 
   it('sanitizes the description to plain text', () => {
@@ -81,12 +78,6 @@ describe('mapDesign', () => {
     const other = mapDesign(design, { printer: 'Ender 3' })
     expect(other.profiles).toEqual([])
     expect(other.selectedProfileId).toBeNull()
-  })
-
-  it('maps BOM entries to materials', () => {
-    expect(draft.materials.length).toBe(4)
-    expect(draft.materials.find(m => /magnet/i.test(m.name))?.category).toBe('Imanes')
-    expect(draft.materials.find(m => /screw/i.test(m.name))?.category).toBe('Tornillería')
   })
 
   it('rejects unexpected payloads', () => {
@@ -177,10 +168,6 @@ describe('fetch with fallbacks (mocked network)', () => {
 describe('helpers', () => {
   it('htmlToText keeps structure', () => {
     expect(htmlToText('<h3>Title</h3><p>One<br>Two</p><ul><li>a</li><li>b</li></ul><p>&nbsp;</p>')).toBe('Title\nOne\nTwo\n\n• a\n• b')
-  })
-  it('guessCategory', () => {
-    expect(guessCategory('M3 heat set insert')).toBe('Insertos')
-    expect(guessCategory('Something else')).toBe('Otros')
   })
 })
 

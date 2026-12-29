@@ -1,13 +1,7 @@
 <script setup lang="ts">
-const props = defineProps<{ status: ProjectStatus }>()
-const meta = computed(() => STATUS_META[props.status])
+defineProps<{ status: ProjectStatus }>()
 </script>
 
 <template>
-  <span
-    class="inline-flex items-center gap-1 rounded-full bg-white/92 px-2 py-0.5 text-xs font-semibold"
-    :style="{ color: meta.color }"
-  >
-    {{ meta.label }}
-  </span>
+  <span class="tag" :class="`status-${status}`">{{ STATUS_META[status].label }}</span>
 </template>

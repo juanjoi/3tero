@@ -1,25 +1,24 @@
 <script setup lang="ts">
-// Inline create/edit form for a catalogue filament (rendered in place, no popup).
+// Create/edit form for a filament of the list, opened in place.
 const props = defineProps<{ filament?: Filament | null }>()
 const emit = defineEmits<{ saved: [], cancel: [] }>()
 const onError = useApiError()
 
-const TYPES = ['PLA', 'PLA Matte', 'PLA Silk', 'PETG', 'TPU', 'ABS', 'ASA', 'PLA-CF', 'PETG-CF', 'PA', 'PC']
+const TYPES = ['PLA', 'PLA Matte', 'PLA Silk', 'PETG', 'TPU', 'ABS', 'ASA', 'PLA-CF', 'PETG-CF']
 const state = reactive({
   type: props.filament?.type ?? 'PLA',
   brand: props.filament?.brand ?? '',
   colorName: props.filament?.colorName ?? '',
   colorHex: props.filament?.colorHex ?? '#1F2937',
-  pricePerKg: props.filament ? Number(props.filament.pricePerKg) : 20,
-  bambuPresetId: props.filament?.bambuPresetId ?? '',
-  stockGrams: props.filament?.stockGrams == null ? null : Number(props.filament.stockGrams) as number | null,
 })
 const saving = ref(false)
+const valid = computed(() => filamentSchema.safeParse(state).success)
 
 async function save() {
+  if (!valid.value) return
   saving.value = true
   try {
-    const body = { ...state, colorHex: state.colorHex.toUpperCase(), stockGrams: state.stockGrams ?? null }
+    const body = { ...state, colorHex: state.colorHex.toUpperCase() }
     if (props.filament) await $fetch(`/api/filaments/${props.filament.id}`, { method: 'PATCH', body })
     else await $fetch('/api/filaments', { method: 'POST', body })
     emit('saved')
@@ -30,39 +29,41 @@ async function save() {
 </script>
 
 <template>
-  <UForm :schema="filamentSchema" :state="state" class="grid grid-cols-2 gap-4 rounded-2xl border border-primary bg-primary/5 p-4" @submit="save">
-    <h3 class="col-span-2 text-sm font-semibold">{{ filament ? 'Editar filamento' : 'Nuevo filamento' }}</h3>
-    <UFormField label="Tipo" name="type">
-      <UInputMenu v-model="state.type" :items="TYPES" class="w-full" />
-    </UFormField>
-    <UFormField label="Marca" name="brand">
-      <UInput v-model="state.brand" placeholder="Bambu, Sunlu…" class="w-full" />
-    </UFormField>
-    <UFormField label="Color" name="colorName">
-      <UInput v-model="state.colorName" placeholder="Negro" class="w-full" />
-    </UFormField>
-    <UFormField label="Muestra" name="colorHex">
-      <div class="flex items-center gap-2">
-        <input v-model="state.colorHex" type="color" aria-label="Elegir color" class="size-9 shrink-0 cursor-pointer rounded-lg border border-default bg-transparent">
-        <UInput v-model="state.colorHex" class="w-full font-mono" />
-      </div>
-    </UFormField>
-    <UFormField label="Precio por kg (€)" name="pricePerKg">
-      <UInputNumber v-model="state.pricePerKg" :min="0" :step="0.5" class="w-full" />
-    </UFormField>
-    <UFormField label="Preset Bambu" name="bambuPresetId" help="Opcional, p. ej. GFA00">
-      <UInput v-model="state.bambuPresetId" class="w-full" />
-    </UFormField>
-    <UFormField label="En stock (g)" name="stockGrams" help="Vacío = sin control de stock. Cada impresión lo descuenta." class="col-span-2">
-      <div class="flex items-center gap-2">
-        <UInputNumber v-model="state.stockGrams" :min="0" :step="50" placeholder="Sin control" class="w-40" />
-        <UButton label="+1 bobina (1 kg)" size="sm" variant="soft" icon="i-lucide-plus" @click="state.stockGrams = (state.stockGrams ?? 0) + 1000" />
-        <UButton v-if="state.stockGrams !== null" label="No controlar" size="sm" variant="ghost" color="neutral" @click="state.stockGrams = null" />
-      </div>
-    </UFormField>
-    <div class="col-span-2 flex justify-end gap-2">
-      <UButton label="Cancelar" variant="ghost" color="neutral" @click="emit('cancel')" />
-      <UButton type="submit" label="Guardar" :loading="saving" />
+  <form class="form editor" @submit.prevent="save">
+    <div class="field-pair">
+      <label class="field">
+        <span class="label">Tipo</span>
+        <input v-model="state.type" class="input" list="filament-types" required maxlength="40">
+        <datalist id="filament-types"><option v-for="t in TYPES" :key="t" :value="t" /></datalist>
+      </label>
+      <label class="field">
+        <span class="label">Marca</span>
+        <input v-model="state.brand" class="input" placeholder="Bambu, Sunlu…" maxlength="200">
+      </label>
     </div>
-  </UForm>
+    <div class="field-pair">
+      <label class="field">
+        <span class="label">Color</span>
+        <input v-model="state.colorName" class="input" placeholder="Negro" required maxlength="60">
+      </label>
+      <label class="field">
+        <span class="label">Muestra</span>
+        <span class="swatch-field">
+          <input v-model="state.colorHex" type="color" class="picker" aria-label="Elegir color">
+          <input v-model="state.colorHex" class="input mono" maxlength="7" aria-label="Color en hexadecimal">
+        </span>
+      </label>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" @click="emit('cancel')">Cancelar</button>
+      <button type="submit" class="btn btn-primary" :disabled="saving || !valid">{{ filament ? 'Guardar' : 'Añadir' }}</button>
+    </div>
+  </form>
 </template>
+
+<style scoped>
+.editor { grid-column: 1 / -1; box-shadow: inset 3px 0 0 var(--accent); }
+.swatch-field { display: flex; gap: 0.5rem; }
+.picker { flex: none; width: var(--tap); height: var(--tap); padding: 0; border: 1px solid var(--border); background: none; cursor: pointer; }
+.mono { font-family: ui-monospace, monospace; }
+</style>

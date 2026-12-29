@@ -16,16 +16,23 @@ async function create(data: ProjectCreateInput) {
 </script>
 
 <template>
-  <div class="mx-auto flex max-w-2xl flex-col gap-5 px-4 py-5">
-    <div class="flex items-center gap-2">
-      <UButton icon="i-lucide-arrow-left" variant="ghost" color="neutral" aria-label="Volver" @click="$router.back()" />
-      <h1 class="font-display text-2xl font-bold">Nuevo proyecto</h1>
+  <div class="page">
+    <div class="section-row head">
+      <button type="button" class="cell-btn" aria-label="Volver" @click="$router.back()"><Icon name="arrow-left" :size="22" /></button>
+      <h1 class="section-name">Nuevo proyecto</h1>
     </div>
-    <NuxtLink v-if="!initial" to="/import" class="flex items-center gap-3 rounded-2xl border border-dashed border-primary/60 bg-primary/5 p-3 text-sm transition-colors hover:bg-primary/10">
-      <UIcon name="i-lucide-link" class="size-5 shrink-0 text-primary" />
-      <span class="flex-1"><b>¿Es de MakerWorld?</b> Pega el enlace y se rellena solo.</span>
-      <UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
+    <NuxtLink v-if="!initial" to="/import" class="row import">
+      <Icon name="link" class="accent" />
+      <span class="grow"><b>¿Es de MakerWorld?</b> Pega el enlace y se rellena solo.</span>
+      <Icon name="chevron-right" :size="18" class="muted" />
     </NuxtLink>
     <ProjectForm :initial="initial" submit-label="Crear proyecto" show-status @submit="create" />
   </div>
 </template>
+
+<style scoped>
+.head { position: sticky; top: var(--top-height); z-index: 5; }
+.import { color: var(--text); text-decoration: none; background: var(--accent-soft); }
+.import:hover { filter: brightness(0.98); }
+.accent { color: var(--accent); }
+</style>

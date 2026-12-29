@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { FormSubmitEvent } from '@nuxt/ui'
 import type { z } from 'zod'
 
 type Output = z.output<typeof projectCreateSchema>
@@ -15,37 +14,37 @@ interface FormState {
   title: string
   description: string
   status: ProjectStatus
-  priority: Priority
   tags: string[]
   sourceUrl: string
-  designer: string
-  license: string
-  notes: string
 }
 
 const state = reactive<FormState>({
   title: '',
   description: '',
-  status: 'modeling',
-  priority: 'medium',
+  status: 'idea',
   tags: [],
   sourceUrl: '',
-  designer: '',
-  license: '',
-  notes: '',
   ...(props.initial as Partial<FormState>),
 })
 
 const { data: allTags } = useFetch<TagWithCount[]>('/api/tags')
+
+const tagNames = computed(() => (allTags.value ?? []).map(t => t.name))
+const tagsInput = useTemplateRef<{ commit: () => void }>('tagsInput')
+
+const errors = ref<Record<string, string>>({})
 const loading = ref(false)
-
-const priorityItems = PRIORITIES.map(p => ({ label: PRIORITY_META[p].label, value: p })).reverse()
-const statusItems = PROJECT_STATUSES.map(s => ({ label: STATUS_META[s].label, value: s }))
-
-async function onSubmit(e: FormSubmitEvent<Output>) {
+function onSubmit() {
+  tagsInput.value?.commit()
+  const parsed = projectCreateSchema.safeParse(state)
+  if (!parsed.success) {
+    errors.value = Object.fromEntries(parsed.error.issues.map(i => [String(i.path[0]), i.message]))
+    return
+  }
+  errors.value = {}
   loading.value = true
   try {
-    emit('submit', e.data)
+    emit('submit', parsed.data)
   }
   finally {
     loading.value = false
@@ -54,52 +53,53 @@ async function onSubmit(e: FormSubmitEvent<Output>) {
 </script>
 
 <template>
-  <UForm :schema="projectCreateSchema" :state="state" class="flex flex-col gap-5" @submit="onSubmit">
-    <UFormField label="Título" name="title" required>
-      <UInput v-model="state.title" size="xl" class="w-full" autofocus />
-    </UFormField>
+  <form class="form" novalidate @submit.prevent="onSubmit">
+    <label class="field">
+      <span class="label">Título</span>
+      <input v-model="state.title" class="input title" required maxlength="200" autofocus :aria-invalid="!!errors.title">
+      <span v-if="errors.title" class="error">Ponle un título.</span>
+    </label>
 
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <UFormField label="Prioridad" name="priority">
-        <URadioGroup v-model="state.priority" :items="priorityItems" orientation="horizontal" variant="table" />
-      </UFormField>
-      <UFormField v-if="showStatus" label="Estado" name="status">
-        <USelect v-model="state.status" :items="statusItems" class="w-full" />
-      </UFormField>
+    <div v-if="showStatus" class="field">
+      <span class="label">Estado</span>
+      <div class="segments" role="group" aria-label="Estado">
+        <button
+          v-for="s in PROJECT_STATUSES"
+          :key="s"
+          type="button"
+          :aria-pressed="state.status === s"
+          @click="state.status = s"
+        >
+          {{ STATUS_META[s].label }}
+        </button>
+      </div>
     </div>
 
-    <UFormField label="Etiquetas" name="tags" :help="allTags?.length ? `Existentes: ${allTags.slice(0, 8).map(t => t.name).join(', ')}` : 'Escribe y pulsa Enter'">
-      <UInputTags v-model="state.tags" placeholder="taller, regalos…" class="w-full" add-on-blur add-on-paste />
-    </UFormField>
-
-    <UFormField label="Descripción" name="description">
-      <UTextarea v-model="state.description" :rows="4" autoresize class="w-full" />
-    </UFormField>
-
-    <UFormField label="Notas" name="notes">
-      <UTextarea v-model="state.notes" :rows="3" autoresize placeholder="Ajustes de impresión, trucos…" class="w-full" />
-    </UFormField>
-
-    <UCollapsible class="flex flex-col gap-4">
-      <UButton label="Origen y autoría" variant="link" color="neutral" trailing-icon="i-lucide-chevron-down" class="self-start p-0" />
-      <template #content>
-        <div class="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
-          <UFormField label="Enlace original" name="sourceUrl" class="sm:col-span-2">
-            <UInput v-model="state.sourceUrl" type="url" icon="i-lucide-link" placeholder="https://makerworld.com/…" class="w-full" />
-          </UFormField>
-          <UFormField label="Diseñador" name="designer">
-            <UInput v-model="state.designer" class="w-full" />
-          </UFormField>
-          <UFormField label="Licencia" name="license">
-            <UInput v-model="state.license" placeholder="CC BY-NC-SA…" class="w-full" />
-          </UFormField>
-        </div>
-      </template>
-    </UCollapsible>
-
-    <div class="flex justify-end gap-2">
-      <UButton label="Cancelar" variant="ghost" color="neutral" @click="$router.back()" />
-      <UButton type="submit" :label="submitLabel" :loading="loading" size="lg" />
+    <div class="field">
+      <label class="label" for="tag-input">Etiquetas</label>
+      <TagsInput ref="tagsInput" v-model="state.tags" input-id="tag-input" :suggestions="tagNames" placeholder="taller, regalos…" />
+      <span class="help">{{ tagNames.length ? `Existentes: ${tagNames.slice(0, 8).join(', ')}` : 'Escribe y pulsa Enter' }}</span>
     </div>
-  </UForm>
+
+    <label class="field">
+      <span class="label">Descripción</span>
+      <textarea v-model="state.description" class="textarea" rows="4" />
+    </label>
+
+    <label class="field">
+      <span class="label">Enlace original</span>
+      <input v-model="state.sourceUrl" type="url" class="input" placeholder="makerworld.com/models/…" :aria-invalid="!!errors.sourceUrl">
+      <span v-if="errors.sourceUrl" class="error">No parece un enlace válido.</span>
+    </label>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" @click="$router.back()">Cancelar</button>
+      <button type="submit" class="btn btn-primary" :disabled="loading"><span v-if="loading" class="spinner" />{{ submitLabel }}</button>
+    </div>
+  </form>
 </template>
+
+<style scoped>
+.title { font-size: 1.15rem; font-weight: 700; }
+.error { color: var(--danger); font-size: 0.85rem; font-weight: 600; }
+</style>

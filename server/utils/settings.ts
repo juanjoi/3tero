@@ -10,3 +10,10 @@ export async function setSetting(key: string, value: unknown) {
   await useDb().insert(schema.settings).values({ key, value })
     .onConflictDoUpdate({ target: schema.settings.key, set: { value } })
 }
+
+/** €/kg of PLA and PETG (Ajustes). Until they are saved, both use the configured default price. */
+export async function getFilamentPrices(): Promise<FilamentPrices> {
+  const fallback = Number(useRuntimeConfig().defaultFilamentPricePerKg) || 20
+  const saved = await getSetting<Partial<FilamentPrices>>('filamentPrices', {})
+  return { PLA: saved.PLA ?? fallback, PETG: saved.PETG ?? fallback }
+}

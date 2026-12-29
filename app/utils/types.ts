@@ -6,7 +6,8 @@ export type ProjectFile = ProjectDetail['files'][number]
 export type ProjectImage = ProjectDetail['images'][number]
 export type ProjectListItem = InternalApi['/api/projects']['get'][number]
 export type Filament = InternalApi['/api/filaments']['get'][number]
-export type Material = InternalApi['/api/materials']['get'][number]
+/** Filament used by a file or a print, as edited in the forms. */
+export type FilamentLine = { type: string, colorHex: string | null, grams: number }
 export type TagWithCount = { id: string, name: string, color: string | null, count: number }
 export type ImportPreview = InternalApi['/api/import/preview']['post']
 export type ImportDraft = ImportPreview['draft']

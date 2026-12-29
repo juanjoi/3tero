@@ -1,7 +1,6 @@
 // Runs the 3MF / STL parsers on an uploaded file and maps the result to our data model.
 import { promises as fs } from 'node:fs'
 import sharp from 'sharp'
-import { and, eq, sql } from 'drizzle-orm'
 import { Invalid3mfError, parseBambu3mf, readEntry, summarize3mf } from '../lib/bambu3mf'
 import type { FilamentUse } from '../lib/bambu3mf'
 import { fitsVolume, parseStl } from '../lib/stl'
@@ -16,13 +15,17 @@ export interface ModelAnalysis {
   filaments: FilamentUse[]
   thumbnail: Uint8Array | null
   /** MakerWorld model the 3MF was downloaded from: `DesignModelId` is the design's `modelId` hash (e.g. "US793a…"), not the numeric URL id. */
-  origin: { makerworldModelId: string, designer: string | null } | null
+  origin: { makerworldModelId: string } | null
   parsed: Record<string, unknown>
 }
 
 const isA1mini = (modelId?: string, model?: string) => modelId === 'N1' || /a1 mini/i.test(model ?? '')
 
-export async function analyzeModel(absPath: string, format: 'stl' | '3mf'): Promise<ModelAnalysis> {
+export async function analyzeModel(absPath: string, format: ModelFormat): Promise<ModelAnalysis> {
+  // STEP is kept as it is: no size, preview or print data is read from it
+  if (format === 'step') {
+    return { sliced: false, estMinutes: null, plates: null, printerModelId: null, bbox: null, fitsPrinter: null, filaments: [], thumbnail: null, origin: null, parsed: { type: 'step' } }
+  }
   const buf = new Uint8Array(await fs.readFile(absPath))
 
   if (format === 'stl') {
@@ -64,7 +67,7 @@ export async function analyzeModel(absPath: string, format: 'stl' | '3mf'): Prom
     fitsPrinter,
     filaments: s.filaments,
     thumbnail: s.thumbnail ? readEntry(buf, s.thumbnail) ?? null : null,
-    origin: r.makerworldDesignId ? { makerworldModelId: r.makerworldDesignId.slice(0, 64), designer: r.designer ?? null } : null,
+    origin: r.makerworldDesignId ? { makerworldModelId: r.makerworldDesignId.slice(0, 64) } : null,
     parsed: {
       type: '3mf',
       ...r,
@@ -87,34 +90,9 @@ export async function storeThumbnail(png: Uint8Array | null, rel: string) {
   }
 }
 
-/**
- * Maps filaments found in a 3MF to the catalogue: same type + colour (preferring the same Bambu preset).
- * Missing ones are created with the default price so the cost can be computed; returns how many were created.
- */
-export async function matchFilaments(uses: FilamentUse[]) {
-  const db = useDb()
-  const { defaultFilamentPricePerKg } = useRuntimeConfig()
-  const result: { filamentId: string, slot: number, grams: number }[] = []
-  let created = 0
-  for (const u of uses) {
-    if (!u.colorHex || !u.type || !u.grams) continue
-    const candidates = await db.select().from(schema.filaments).where(and(
-      eq(sql`upper(${schema.filaments.colorHex})`, u.colorHex.toUpperCase()),
-      eq(sql`lower(${schema.filaments.type})`, u.type.toLowerCase()),
-    ))
-    let match = candidates.find(c => u.trayInfoIdx && c.bambuPresetId === u.trayInfoIdx) ?? candidates[0]
-    if (!match) {
-      ;[match] = await db.insert(schema.filaments).values({
-        type: u.type,
-        brand: /^bambu/i.test(u.profile ?? '') ? 'Bambu' : null,
-        colorName: u.colorHex,
-        colorHex: u.colorHex,
-        pricePerKg: String(defaultFilamentPricePerKg),
-        bambuPresetId: u.trayInfoIdx ?? null,
-      }).returning()
-      created++
-    }
-    result.push({ filamentId: match!.id, slot: u.slot, grams: u.grams })
-  }
-  return { filaments: result, created }
+/** Filaments found in a 3MF as stored with the file: type, colour and grams (slots renumbered from 1). */
+export function filamentUses(uses: FilamentUse[]) {
+  return uses
+    .filter(u => u.type && u.grams)
+    .map((u, i) => ({ slot: i + 1, type: u.type!, colorHex: /^#[0-9a-f]{6}/i.test(u.colorHex ?? '') ? u.colorHex!.slice(0, 7).toUpperCase() : null, grams: u.grams! }))
 }

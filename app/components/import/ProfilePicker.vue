@@ -23,41 +23,55 @@ function facts(p: ImportProfile) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-2" role="radiogroup" aria-label="Perfil de impresión">
-    <TransitionGroup name="card" tag="div" class="relative flex flex-col gap-2">
-      <button
-        v-for="p in visible"
-        :key="p.externalId"
-        type="button"
-        role="radio"
-        :aria-checked="selected === p.externalId"
-        class="flex w-full items-start gap-3 rounded-2xl border p-3 text-left transition-colors"
-        :class="selected === p.externalId ? 'border-primary bg-primary/5' : 'border-default bg-default hover:bg-elevated/50'"
-        @click="selected = p.externalId"
-      >
-        <span
-          class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2"
-          :class="selected === p.externalId ? 'border-primary' : 'border-accented'"
-        >
-          <span v-if="selected === p.externalId" class="size-2.5 rounded-full bg-primary" />
-        </span>
-        <span class="flex min-w-0 flex-1 flex-col gap-1">
-          <span class="text-sm font-semibold leading-snug">{{ p.name }}</span>
-          <span class="flex flex-wrap items-center gap-1.5">
-            <UBadge :label="`Tu impresora · ${printer}`" size="sm" variant="soft" icon="i-lucide-check" />
-          </span>
-          <span class="text-xs text-muted">{{ facts(p) }}</span>
-          <ColorSwatches v-if="p.filaments.length" :colors="p.filaments.map(f => f.colorHex)" />
-        </span>
-      </button>
-    </TransitionGroup>
-    <UButton
+  <div class="picker" role="radiogroup" aria-label="Perfil de impresión">
+    <button
+      v-for="p in visible"
+      :key="p.externalId"
+      type="button"
+      role="radio"
+      class="profile"
+      :aria-checked="selected === p.externalId"
+      @click="selected = p.externalId"
+    >
+      <span class="radio"><span /></span>
+      <span class="text">
+        <span class="row-title">{{ p.name }}</span>
+        <span class="row-sub">{{ facts(p) }}</span>
+        <ColorSwatches v-if="p.filaments.length" :colors="p.filaments.map(f => f.colorHex)" />
+      </span>
+    </button>
+    <button
       v-if="ordered.length > visible.length || showAll"
-      :label="showAll ? 'Ver menos' : `Ver todos los perfiles (${ordered.length})`"
-      variant="link"
-      color="neutral"
-      class="self-start"
+      type="button"
+      class="more"
       @click="showAll = !showAll"
-    />
+    >
+      {{ showAll ? 'Ver menos' : `Ver todos los perfiles (${ordered.length})` }}
+    </button>
+    <p class="row-sub hint">Todos están laminados para tu impresora ({{ printer }}).</p>
   </div>
 </template>
+
+<style scoped>
+.profile {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.75rem 1rem;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.profile:hover { background: var(--surface-2); }
+.profile[aria-checked="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.radio { flex: none; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; margin-top: 0.1rem; border: 2px solid var(--border-strong); border-radius: 50%; }
+.profile[aria-checked="true"] .radio { border-color: var(--accent); }
+.profile[aria-checked="true"] .radio > span { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--accent); }
+.text { display: grid; gap: 0.2rem; min-width: 0; }
+.more { width: 100%; min-height: var(--tap); border: 0; border-bottom: 1px solid var(--border); background: var(--surface); color: var(--accent); font-weight: 700; cursor: pointer; }
+.hint { margin: 0; padding: 0.5rem 1rem; }
+</style>

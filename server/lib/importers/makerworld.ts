@@ -1,6 +1,6 @@
 // MakerWorld importer. Verified behaviour and field map: docs/research/makerworld.md.
 // User-triggered only, one design request per import, never bypasses anti-bot protections (ADR 0005).
-import type { FetchOptions, ImportedMaterial, ImportedProfile, ImportedProjectDraft, ImportResult, ProjectImporter } from './types'
+import type { FetchOptions, ImportedProfile, ImportedProjectDraft, ImportResult, ProjectImporter } from './types'
 import { ImportBlockedError, ImportNotFoundError, ImportUnavailableError } from './types'
 import { decodeEntities, htmlToText, normalizeHex, samePrinter, toNumber, uniqBy } from './text'
 
@@ -14,19 +14,6 @@ export const MAKERWORLD_IMAGE_HOSTS = ['makerworld.bblmw.com', 'public-cdn.bblmw
 export function parseMakerWorldUrl(input: string): { designId: string, instanceId: string | null } | null {
   const m = input.match(URL_RE)
   return m ? { designId: m[1]!, instanceId: m[2] ?? null } : null
-}
-
-/** Maps Bambu store BOM entries to a material category of our catalogue (best effort, editable later). */
-export function guessCategory(text: string) {
-  const t = text.toLowerCase()
-  if (/magnet|imán|iman/.test(t)) return 'Imanes'
-  if (/screw|bolt|nut|washer|tornillo|tuerca/.test(t)) return 'Tornillería'
-  if (/insert/.test(t)) return 'Insertos'
-  if (/adhesive|glue|tape|adhesivo/.test(t)) return 'Adhesivos'
-  if (/bearing|rodamiento/.test(t)) return 'Rodamientos'
-  if (/motor|servo/.test(t)) return 'Motores'
-  if (/led|sensor|cable|switch|battery|pcb|esp32|arduino/.test(t)) return 'Electrónica'
-  return 'Otros'
 }
 
 /** Pure mapping of the design JSON (API root or __NEXT_DATA__ design) to a draft. */
@@ -79,21 +66,6 @@ export function mapDesign(D: any, opts: { printer: string, instanceId?: string |
     (t: string) => t.replace(/[^a-z0-9áéíóúñü]/g, ''),
   ).slice(0, MAX_TAGS) as string[]
 
-  const materials: ImportedMaterial[] = (D.designExtension?.boms ?? [])
-    .filter((b: any) => b?.displayParentTitle || b?.parentTitle)
-    .map((b: any) => {
-      const name = String(b.displayParentTitle ?? b.parentTitle).trim()
-      const spec = String(b.displayTitle ?? b.title ?? '').trim() || null
-      return {
-        name: name.slice(0, 200),
-        spec: spec && spec !== name ? spec.slice(0, 200) : null,
-        url: typeof b.url === 'string' && /^https:\/\//.test(b.url) ? b.url : null,
-        quantity: Math.max(1, Math.round(toNumber(b.quantity) ?? 1)),
-        category: guessCategory(`${name} ${spec ?? ''}`),
-      }
-    })
-
-  const creator = D.designCreator
   return {
     importer: 'makerworld',
     externalId: String(D.id),
@@ -102,12 +74,8 @@ export function mapDesign(D: any, opts: { printer: string, instanceId?: string |
     description: D.summary ? htmlToText(String(D.summary)) || null : null,
     images,
     tags,
-    designer: creator?.name ? String(creator.name) : null,
-    designerUrl: creator?.handle ? `${BASE}/en/@${encodeURIComponent(creator.handle)}` : null,
-    license: D.license ? String(D.license) : null,
     profiles,
     selectedProfileId: selected?.externalId ?? null,
-    materials,
     via: opts.via ?? 'api',
   }
 }
@@ -143,12 +111,8 @@ export function extractOpenGraph(html: string, designId: string): ImportedProjec
     description: meta('og:description'),
     images: image && /^https:\/\//.test(image) ? [image] : [],
     tags: [],
-    designer: null,
-    designerUrl: null,
-    license: null,
     profiles: [],
     selectedProfileId: null,
-    materials: [],
     via: 'open-graph',
   }
 }

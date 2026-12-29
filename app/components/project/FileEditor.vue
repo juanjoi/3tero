@@ -3,37 +3,30 @@ const props = defineProps<{ project: ProjectDetail, file: ProjectFile }>()
 const emit = defineEmits<{ update: [project: ProjectDetail], close: [] }>()
 const onError = useApiError()
 
-const { data: filaments } = useFetch('/api/filaments', { key: 'filaments' })
-const filamentItems = computed(() => (filaments.value ?? []).map(f => ({
-  label: `${f.type} · ${f.colorName}${f.brand ? ` (${f.brand})` : ''}`,
-  value: f.id,
-})))
+const { data: prices } = useFetch('/api/settings/prices', { key: 'prices' })
 
 const state = reactive({
   label: props.file.label ?? '',
   notes: props.file.notes ?? '',
   hours: props.file.estMinutes ? Math.floor(props.file.estMinutes / 60) : undefined as number | undefined,
   minutes: props.file.estMinutes ? props.file.estMinutes % 60 : undefined as number | undefined,
-  filaments: props.file.filaments.map(f => ({ filamentId: f.filamentId, grams: Number(f.grams) })),
+  filaments: props.file.filaments.map(f => ({ type: f.type, colorHex: f.colorHex, grams: Number(f.grams) })) as FilamentLine[],
 })
 
-const cost = computed(() => filamentCost(state.filaments.map((f) => {
-  const fil = filaments.value?.find(x => x.id === f.filamentId)
-  return { grams: f.grams ?? 0, pricePerKg: fil?.pricePerKg ?? 0 }
-})))
+const cost = computed(() => (prices.value ? typedFilamentCost(state.filaments, prices.value) : null))
 
 const saving = ref(false)
 async function save() {
   saving.value = true
   try {
     const estMinutes = state.hours || state.minutes ? (state.hours ?? 0) * 60 + (state.minutes ?? 0) : null
-    const updated = await $fetch(`/api/projects/${props.project.id}/files/${props.file.id}`, {
+    const updated = await $fetch<ProjectDetail>(`/api/projects/${props.project.id}/files/${props.file.id}`, {
       method: 'PATCH',
       body: {
         label: state.label,
         notes: state.notes,
         estMinutes,
-        filaments: state.filaments.filter(f => f.filamentId).map((f, i) => ({ ...f, slot: i + 1 })),
+        filaments: state.filaments.filter(f => f.type.trim()),
       },
     })
     emit('update', updated)
@@ -49,53 +42,54 @@ async function save() {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
-    <UFormField label="Etiqueta">
-      <UInput v-model="state.label" placeholder="v2 · paredes más gruesas" class="w-full" />
-    </UFormField>
+  <form class="form editor" @submit.prevent="save">
+    <label class="field">
+      <span class="label">Etiqueta</span>
+      <input v-model="state.label" class="input" placeholder="v2 · paredes más gruesas" maxlength="200">
+    </label>
 
-    <UFormField label="Tiempo estimado">
-      <div class="flex items-center gap-2">
-        <UInputNumber v-model="state.hours" :min="0" placeholder="0" class="w-28" />
-        <span class="text-sm text-muted">h</span>
-        <UInputNumber v-model="state.minutes" :min="0" :max="59" placeholder="0" class="w-28" />
-        <span class="text-sm text-muted">min</span>
-      </div>
-    </UFormField>
+    <div class="field">
+      <span class="label">Tiempo estimado</span>
+      <span class="time">
+        <input v-model.number="state.hours" type="number" min="0" inputmode="numeric" class="input" placeholder="0" aria-label="Horas"><span class="muted">h</span>
+        <input v-model.number="state.minutes" type="number" min="0" max="59" inputmode="numeric" class="input" placeholder="0" aria-label="Minutos"><span class="muted">min</span>
+      </span>
+    </div>
 
-    <div class="flex flex-col gap-2">
-      <div class="flex items-center justify-between">
-        <span class="text-sm font-medium">Filamentos</span>
-        <UButton
-          size="xs"
-          variant="soft"
-          icon="i-lucide-plus"
-          label="Añadir"
+    <div class="field">
+      <span class="label-line">
+        <span class="label">Filamentos</span>
+        <button
+          type="button"
+          class="btn btn-ghost add"
           :disabled="state.filaments.length >= 4"
-          @click="state.filaments.push({ filamentId: '', grams: 0 })"
-        />
-      </div>
-      <p v-if="!filaments?.length" class="text-sm text-muted">
-        No hay filamentos en el catálogo. <NuxtLink to="/materials" class="text-primary underline">Añádelos aquí</NuxtLink>.
-      </p>
-      <div v-for="(f, i) in state.filaments" :key="i" class="flex items-center gap-2">
-        <USelect v-model="f.filamentId" :items="filamentItems" placeholder="Filamento" class="min-w-0 flex-1" />
-        <UInputNumber v-model="f.grams" :min="0" :step="1" class="w-28" />
-        <span class="text-sm text-muted">g</span>
-        <UButton icon="i-lucide-x" variant="ghost" color="neutral" aria-label="Quitar" @click="state.filaments.splice(i, 1)" />
-      </div>
-      <div class="flex justify-end text-sm">
-        Coste: <span class="ml-1 font-semibold">{{ formatEuro(cost) }}</span>
-      </div>
+          @click="state.filaments.push({ type: 'PLA', colorHex: null, grams: 0 })"
+        >
+          <Icon name="plus" :size="16" /> Añadir
+        </button>
+      </span>
+      <FilamentLines v-model="state.filaments" />
+      <span class="cost">Coste: <strong>{{ formatEuro(cost) }}</strong></span>
     </div>
 
-    <UFormField label="Notas">
-      <UTextarea v-model="state.notes" :rows="2" autoresize placeholder="Qué cambia en esta versión" class="w-full" />
-    </UFormField>
+    <label class="field">
+      <span class="label">Notas</span>
+      <textarea v-model="state.notes" class="textarea" rows="2" placeholder="Qué cambia en esta versión" />
+    </label>
 
-    <div class="flex justify-end gap-2">
-      <UButton label="Cancelar" variant="ghost" color="neutral" @click="emit('close')" />
-      <UButton label="Guardar" :loading="saving" @click="save" />
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" @click="emit('close')">Cancelar</button>
+      <button type="submit" class="btn btn-primary" :disabled="saving"><span v-if="saving" class="spinner" />Guardar</button>
     </div>
-  </div>
+  </form>
 </template>
+
+<style scoped>
+.editor { box-shadow: inset 3px 0 0 var(--accent); }
+.time { display: flex; align-items: center; gap: 0.4rem; }
+.time .input { width: 5.5rem; }
+.label-line { display: flex; align-items: center; justify-content: space-between; }
+.label-line .label { color: var(--text-muted); font-size: 0.8rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+.add { min-height: 2.25rem; padding: 0 0.5rem; color: var(--accent); }
+.cost { justify-self: end; font-size: 0.95rem; }
+</style>

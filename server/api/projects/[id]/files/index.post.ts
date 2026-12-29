@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { count, eq } from 'drizzle-orm'
 
-// Multipart upload of one model file (STL / 3MF), optional text fields: label, notes.
+// Multipart upload of one model file (STL / STEP / 3MF), optional text fields: label, notes.
 // 3MF/STL metadata (time, grams per filament, plates, bbox, thumbnail) is extracted on upload.
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')!
   const db = useDb()
-  const project = await getProjectOr404(db, id)
+  await getProjectOr404(db, id)
   await assertQuota(event)
 
   const lim = limits()
@@ -31,7 +31,7 @@ export default defineEventHandler(async (event) => {
     path = await storeFile(f.tmpPath, `projects/${id}/files/${fileId}${detected.ext}`)
     const analysis = await analyzeModel(resolveDataPath(path), detected.format)
     thumbnailPath = await storeThumbnail(analysis.thumbnail, `projects/${id}/files/${fileId}.thumb.webp`)
-    const { filaments, created } = await matchFilaments(analysis.filaments)
+    const filaments = filamentUses(analysis.filaments)
 
     await db.transaction(async (tx) => {
       await tx.insert(schema.projectFiles).values({
@@ -58,10 +58,9 @@ export default defineEventHandler(async (event) => {
       if (filaments.length) {
         await tx.insert(schema.fileFilaments).values(filaments.map(x => ({ fileId, ...x, grams: String(x.grams) })))
       }
-      await tx.update(schema.projects).set({ updatedAt: new Date(), ...(analysis.origin?.designer && !project.designer ? { designer: analysis.origin.designer.slice(0, 200) } : {}) }).where(eq(schema.projects.id, id))
+      await tx.update(schema.projects).set({ updatedAt: new Date() }).where(eq(schema.projects.id, id))
     })
     setResponseHeaders(event, {
-      'x-new-filaments': String(created),
       'x-file-id': fileId,
       'x-source-check': await checkOrigin(id, analysis.origin),
     })

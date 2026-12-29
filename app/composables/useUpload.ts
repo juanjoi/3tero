@@ -6,7 +6,7 @@ export function useUpload() {
   const progress = ref(0)
   const uploading = ref(false)
   let last: XMLHttpRequest | null = null
-  /** Reads a response header of the last upload (e.g. `x-new-filaments`). */
+  /** Reads a response header of the last upload (e.g. `x-file-id`). */
   const header = (name: string) => last?.getResponseHeader(name) ?? null
 
   function upload<T>(url: string, files: File[], fields: Record<string, string> = {}): Promise<T> {

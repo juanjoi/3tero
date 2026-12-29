@@ -20,14 +20,6 @@ export interface ImportedProfile {
   coverUrl: string | null
 }
 
-export interface ImportedMaterial {
-  name: string
-  spec: string | null
-  url: string | null
-  quantity: number
-  category: string
-}
-
 export interface ImportedProjectDraft {
   importer: string
   externalId: string
@@ -36,12 +28,8 @@ export interface ImportedProjectDraft {
   description: string | null
   images: string[]
   tags: string[]
-  designer: string | null
-  designerUrl: string | null
-  license: string | null
   profiles: ImportedProfile[]
   selectedProfileId: string | null
-  materials: ImportedMaterial[]
   /** Which extraction path worked: richer sources first. */
   via: 'api' | 'next-data' | 'open-graph' | 'browser'
 }

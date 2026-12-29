@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 
 // Step 2 of an import: create the project from the reviewed draft.
 // Uses the cached preview (no new request to the platform); images are copied locally.
@@ -12,21 +12,15 @@ export default defineEventHandler(async (event) => {
 
   const profile = draft.profiles.find(p => p.externalId === body.profileId) ?? null
   const images = body.images.filter(u => draft.images.includes(u)).slice(0, limits().maxImagesPerProject)
-  const mats = [...new Set(body.materials)].map(i => draft.materials[i]).filter(m => !!m)
 
   const db = useDb()
   const projectId = await db.transaction(async (tx) => {
     const [row] = await tx.insert(schema.projects).values({
       title: body.title,
       description: body.description,
-      notes: body.notes,
-      priority: body.priority,
       status: 'modeling',
       source: draft.importer as 'makerworld',
       sourceUrl: draft.sourceUrl,
-      designer: draft.designer,
-      designerUrl: draft.designerUrl,
-      license: draft.license,
     }).returning({ id: schema.projects.id })
     const id = row!.id
     await setProjectTags(tx, id, body.tags)
@@ -40,17 +34,6 @@ export default defineEventHandler(async (event) => {
       profile,
     })
 
-    // Bill of materials: reuse catalogue items with the same category + name + spec
-    for (const m of mats) {
-      const [found] = await tx.select({ id: schema.materials.id }).from(schema.materials).where(and(
-        eq(sql`lower(${schema.materials.name})`, m.name.toLowerCase()),
-        m.spec ? eq(sql`lower(${schema.materials.spec})`, m.spec.toLowerCase()) : isNull(schema.materials.spec),
-      )).limit(1)
-      const materialId = found?.id ?? (await tx.insert(schema.materials)
-        .values({ category: m.category, name: m.name, spec: m.spec, url: m.url })
-        .returning({ id: schema.materials.id }))[0]!.id
-      await tx.insert(schema.projectMaterials).values({ projectId: id, materialId, quantity: m.quantity }).onConflictDoNothing()
-    }
     return id
   })
 

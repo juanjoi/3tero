@@ -1,30 +1,31 @@
 // Print queue: ordered list of what to print next (project + file to print + copies).
-// Items enter by hand (project page, bulk action) and leave when a successful print is logged from them.
+// Items enter by hand (project page) and leave when a successful print is logged from them.
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 
 type Db = NodePgDatabase<typeof schema>
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 
-const { printQueue, projects, projectFiles, projectImages, fileFilaments, filaments } = schema
+const { printQueue, projects, projectFiles, projectImages, fileFilaments } = schema
 
-/** File queued by default: the final one, else the latest sliced one, else the latest file, else none. */
+/** 3MF queued by default: the final one, else the latest sliced one, else the latest 3MF (none: 400). */
 export async function defaultQueueFile(db: Db | Tx, projectId: string, finalFileId: string | null) {
-  if (finalFileId) return finalFileId
   const files = await db.select({ id: projectFiles.id, kind: projectFiles.kind }).from(projectFiles)
-    .where(eq(projectFiles.projectId, projectId)).orderBy(desc(projectFiles.createdAt))
-  return (files.find(f => f.kind === 'sliced') ?? files[0])?.id ?? null
+    .where(and(eq(projectFiles.projectId, projectId), eq(projectFiles.format, '3mf'))).orderBy(desc(projectFiles.createdAt))
+  const file = files.find(f => f.id === finalFileId) ?? files.find(f => f.kind === 'sliced') ?? files[0]
+  if (!file) throw createError({ statusCode: 400, statusMessage: 'Sube antes un 3MF del proyecto' })
+  return file.id
 }
 
-/** Rejects a file that does not belong to the project. */
-export async function assertProjectFile(db: Db | Tx, projectId: string, fileId: string) {
+/** Rejects a file that is not a 3MF of the project: prints and the queue only take those. */
+export async function assertPrintFile(db: Db | Tx, projectId: string, fileId: string) {
   const [file] = await db.select({ id: projectFiles.id }).from(projectFiles)
-    .where(and(eq(projectFiles.id, fileId), eq(projectFiles.projectId, projectId)))
-  if (!file) throw createError({ statusCode: 400, statusMessage: 'Ese fichero no es de este proyecto' })
+    .where(and(eq(projectFiles.id, fileId), eq(projectFiles.projectId, projectId), eq(projectFiles.format, '3mf')))
+  if (!file) throw createError({ statusCode: 400, statusMessage: 'Ese 3MF no es de este proyecto' })
 }
 
 /** Appends a project to the end of the queue. */
-export async function addToQueue(tx: Tx, item: { projectId: string, fileId: string | null, copies: number }) {
+export async function addToQueue(tx: Tx, item: { projectId: string, fileId: string, copies: number }) {
   const [last] = await tx.select({ max: sql<number | null>`max(${printQueue.position})` }).from(printQueue)
   const [row] = await tx.insert(printQueue)
     .values({ ...item, position: (last?.max ?? -1) + 1 })
@@ -75,8 +76,6 @@ export async function getQueue(db: Db) {
     projectId: projects.id,
     title: projects.title,
     status: projects.status,
-    priority: projects.priority,
-    archived: sql<boolean>`${projects.archivedAt} IS NOT NULL`,
     coverThumb: projectImages.thumbPath,
   }).from(printQueue)
     .innerJoin(projects, eq(projects.id, printQueue.projectId))
@@ -84,76 +83,54 @@ export async function getQueue(db: Db) {
     .orderBy(asc(printQueue.position), asc(printQueue.createdAt))
 
   const projectIds = [...new Set(rows.map(r => r.projectId))]
+  // Only the 3MF of each project: those are what can be printed (and switched to)
   const [files, fils] = projectIds.length
     ? await Promise.all([
         db.select({
           id: projectFiles.id, projectId: projectFiles.projectId, label: projectFiles.label, originalName: projectFiles.originalName,
           kind: projectFiles.kind, estMinutes: projectFiles.estMinutes, plates: projectFiles.plates, fitsPrinter: projectFiles.fitsPrinter,
-        }).from(projectFiles).where(inArray(projectFiles.projectId, projectIds)).orderBy(desc(projectFiles.createdAt)),
+        }).from(projectFiles)
+          .where(and(inArray(projectFiles.projectId, projectIds), eq(projectFiles.format, '3mf')))
+          .orderBy(desc(projectFiles.createdAt)),
         db.select({
-          fileId: fileFilaments.fileId, grams: fileFilaments.grams, type: filaments.type, colorName: filaments.colorName,
-          colorHex: filaments.colorHex, pricePerKg: filaments.pricePerKg,
+          fileId: fileFilaments.fileId, grams: fileFilaments.grams, type: fileFilaments.type, colorHex: fileFilaments.colorHex,
         }).from(fileFilaments)
-          .innerJoin(filaments, eq(filaments.id, fileFilaments.filamentId))
           .innerJoin(projectFiles, eq(projectFiles.id, fileFilaments.fileId))
           .where(inArray(projectFiles.projectId, projectIds))
           .orderBy(asc(fileFilaments.slot)),
       ])
     : [[], []]
 
-  // Items without file fall back to the print profile chosen when importing
-  const withoutFile = [...new Set(rows.filter(r => !r.fileId).map(r => r.projectId))]
-  const imported = new Map(await Promise.all(withoutFile.map(async id => [id, await getImportedProfile(db, id)] as const)))
-
-  const items = rows.map((r) => {
+  const prices = await getFilamentPrices()
+  const items = rows.flatMap((r) => {
     const projectFilesList = files.filter(f => f.projectId === r.projectId)
     const file = projectFilesList.find(f => f.id === r.fileId)
-    let config
-    if (file) {
-      const used = fils.filter(f => f.fileId === file.id)
-      config = {
-        kind: 'file' as const,
+    if (!file) return [] // the queue only holds 3MF; nothing else to show
+    const used = fils.filter(f => f.fileId === file.id)
+    return [{
+      id: r.id,
+      position: r.position,
+      copies: r.copies,
+      notes: r.notes,
+      project: {
+        id: r.projectId, title: r.title, status: r.status,
+        coverUrl: r.coverThumb ? `/media/${r.coverThumb}` : null,
+      },
+      fileId: file.id,
+      /** 3MF of the project the item can switch to. */
+      files: projectFilesList.map(f => ({ id: f.id, name: f.label ?? f.originalName, sliced: f.kind === 'sliced' })),
+      config: {
         name: file.label ?? file.originalName,
         sliced: file.kind === 'sliced',
         fitsPrinter: file.fitsPrinter,
         plates: file.plates,
         minutes: file.estMinutes,
         grams: Math.round(used.reduce((s, f) => s + Number(f.grams), 0) * 100) / 100 || null,
-        cost: used.length ? filamentCost(used) : null,
-        filaments: used.map(f => ({ type: f.type, colorName: f.colorName, colorHex: f.colorHex, grams: Number(f.grams) })),
+        cost: used.length ? typedFilamentCost(used, prices) : null,
+        filaments: used.map(f => ({ type: f.type, colorHex: f.colorHex, grams: Number(f.grams) })),
         downloadUrl: `/api/projects/${r.projectId}/files/${file.id}/download`,
-      }
-    }
-    else {
-      const src = imported.get(r.projectId)
-      const profile = src?.profile
-      config = profile
-        ? {
-            kind: 'profile' as const,
-            name: profile.name,
-            minutes: profile.minutes,
-            grams: profile.grams,
-            cost: profile.cost,
-            filaments: profile.filaments.map(f => ({ type: f.type, colorName: null, colorHex: f.colorHex, grams: f.grams })),
-            // MakerWorld opens the model on that profile
-            url: `${src!.url}#profileId-${profile.externalId}`,
-          }
-        : { kind: 'none' as const }
-    }
-    return {
-      id: r.id,
-      position: r.position,
-      copies: r.copies,
-      notes: r.notes,
-      project: {
-        id: r.projectId, title: r.title, status: r.status, priority: r.priority, archived: r.archived,
-        coverUrl: r.coverThumb ? `/media/${r.coverThumb}` : null,
       },
-      fileId: file ? file.id : null,
-      /** Files of the project the item can switch to. */
-      files: projectFilesList.map(f => ({ id: f.id, name: f.label ?? f.originalName, sliced: f.kind === 'sliced' })),
-      config,
-    }
+    }]
   })
 
   const per = (pick: (i: typeof items[number]) => number | null | undefined) =>
@@ -162,11 +139,11 @@ export async function getQueue(db: Db) {
     items,
     totals: {
       copies: items.reduce((s, i) => s + i.copies, 0),
-      minutes: per(i => (i.config.kind === 'none' ? null : i.config.minutes)),
-      grams: Math.round(per(i => (i.config.kind === 'none' ? null : i.config.grams))),
-      cost: Math.round(per(i => (i.config.kind === 'none' ? null : i.config.cost)) * 100) / 100,
-      /** Items whose time/grams are unknown, so the totals fall short. */
-      unknown: items.filter(i => i.config.kind === 'none' || !i.config.minutes).length,
+      minutes: per(i => i.config.minutes),
+      grams: Math.round(per(i => i.config.grams)),
+      cost: Math.round(per(i => i.config.cost) * 100) / 100,
+      /** Items whose time is unknown, so the totals fall short. */
+      unknown: items.filter(i => !i.config.minutes).length,
     },
   }
 }

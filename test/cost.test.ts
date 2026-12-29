@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filamentCost, formatBytes, formatMinutes } from '../shared/utils/cost'
+import { filamentCost, formatBytes, formatMinutes, pricePerKgFor, typedFilamentCost } from '../shared/utils/cost'
 
 describe('filamentCost', () => {
   it('sums grams × €/kg for every filament', () => {
@@ -16,6 +16,23 @@ describe('filamentCost', () => {
 
   it('is zero for no filaments', () => {
     expect(filamentCost([])).toBe(0)
+  })
+})
+
+describe('prices by filament type', () => {
+  const prices = { PLA: 18, PETG: 24 }
+
+  it('prices PETG variants as PETG and everything else as PLA', () => {
+    expect(pricePerKgFor('PETG', prices)).toBe(24)
+    expect(pricePerKgFor('PETG HF', prices)).toBe(24)
+    expect(pricePerKgFor('PLA Matte', prices)).toBe(18)
+    expect(pricePerKgFor('TPU', prices)).toBe(18)
+    expect(pricePerKgFor(null, prices)).toBe(18)
+  })
+
+  it('sums the cost of each filament with its price', () => {
+    expect(typedFilamentCost([{ type: 'PLA', grams: 100 }, { type: 'PETG', grams: '50' }], prices)).toBe(3)
+    expect(typedFilamentCost([{ type: 'PLA', grams: null }], prices)).toBe(0)
   })
 })
 

@@ -4,7 +4,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 type Db = NodePgDatabase<typeof schema>
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 
-const { projects, tags, projectTags, projectImages, projectFiles, fileFilaments, filaments, projectMaterials, materials, statusHistory, printLogs, printLogFilaments, printLogImages } = schema
+const { projects, tags, projectTags, projectImages, projectFiles, fileFilaments, statusHistory, printLogs, printLogFilaments, printLogImages } = schema
 
 export async function getProjectOr404(db: Db | Tx, id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw createError({ statusCode: 404, statusMessage: 'Proyecto no encontrado' })
@@ -24,16 +24,6 @@ export async function setProjectTags(tx: Tx, projectId: string, names: string[])
   await tx.insert(projectTags).values(rows.map(r => ({ projectId, tagId: r.id }))).onConflictDoNothing()
 }
 
-/** Adds (or with negative grams, deducts) filament stock; untracked filaments (NULL stock) are left alone. */
-export async function adjustStock(tx: Tx, changes: { filamentId: string, grams: number }[]) {
-  for (const c of changes) {
-    if (!c.grams) continue
-    await tx.update(filaments)
-      .set({ stockGrams: sql`GREATEST(${filaments.stockGrams} + ${c.grams}, 0)` })
-      .where(and(eq(filaments.id, c.filamentId), sql`${filaments.stockGrams} IS NOT NULL`))
-  }
-}
-
 export async function recordStatus(tx: Tx, projectId: string, from: ProjectStatus | null, to: ProjectStatus) {
   await tx.insert(statusHistory).values({ projectId, fromStatus: from, toStatus: to })
 }
@@ -42,7 +32,7 @@ export async function recordStatus(tx: Tx, projectId: string, from: ProjectStatu
 export async function getProjectDetail(db: Db, id: string) {
   const project = await getProjectOr404(db, id)
 
-  const [tagRows, images, files, fileFils, mats, history, prints, printFils, printImgs] = await Promise.all([
+  const [tagRows, images, files, fileFils, history, prints, printFils, printImgs, prices] = await Promise.all([
     db.select({ id: tags.id, name: tags.name, color: tags.color })
       .from(projectTags).innerJoin(tags, eq(tags.id, projectTags.tagId))
       .where(eq(projectTags.projectId, id)).orderBy(asc(tags.name)),
@@ -51,29 +41,25 @@ export async function getProjectDetail(db: Db, id: string) {
     db.select().from(projectFiles).where(eq(projectFiles.projectId, id)).orderBy(desc(projectFiles.createdAt)),
     db.select({
       fileId: fileFilaments.fileId, slot: fileFilaments.slot, grams: fileFilaments.grams,
-      filamentId: filaments.id, type: filaments.type, brand: filaments.brand,
-      colorName: filaments.colorName, colorHex: filaments.colorHex, pricePerKg: filaments.pricePerKg,
+      type: fileFilaments.type, colorHex: fileFilaments.colorHex,
     }).from(fileFilaments)
-      .innerJoin(filaments, eq(filaments.id, fileFilaments.filamentId))
       .innerJoin(projectFiles, eq(projectFiles.id, fileFilaments.fileId))
       .where(eq(projectFiles.projectId, id))
       .orderBy(asc(fileFilaments.slot)),
-    db.select({ materialId: materials.id, quantity: projectMaterials.quantity, category: materials.category, name: materials.name, spec: materials.spec, url: materials.url })
-      .from(projectMaterials).innerJoin(materials, eq(materials.id, projectMaterials.materialId))
-      .where(eq(projectMaterials.projectId, id)).orderBy(asc(materials.category), asc(materials.name)),
     db.select().from(statusHistory).where(eq(statusHistory.projectId, id)).orderBy(desc(statusHistory.changedAt)),
     db.select().from(printLogs).where(eq(printLogs.projectId, id)).orderBy(desc(printLogs.printedAt)),
     db.select({
-      printLogId: printLogFilaments.printLogId, grams: printLogFilaments.grams, pricePerKg: printLogFilaments.pricePerKg,
-      filamentId: filaments.id, type: filaments.type, colorName: filaments.colorName, colorHex: filaments.colorHex,
+      printLogId: printLogFilaments.printLogId, slot: printLogFilaments.slot, grams: printLogFilaments.grams,
+      pricePerKg: printLogFilaments.pricePerKg, type: printLogFilaments.type, colorHex: printLogFilaments.colorHex,
     }).from(printLogFilaments)
-      .innerJoin(filaments, eq(filaments.id, printLogFilaments.filamentId))
       .innerJoin(printLogs, eq(printLogs.id, printLogFilaments.printLogId))
-      .where(eq(printLogs.projectId, id)),
+      .where(eq(printLogs.projectId, id))
+      .orderBy(asc(printLogFilaments.slot)),
     db.select({ id: printLogImages.id, printLogId: printLogImages.printLogId, path: printLogImages.path, thumbPath: printLogImages.thumbPath })
       .from(printLogImages)
       .innerJoin(printLogs, eq(printLogs.id, printLogImages.printLogId))
       .where(eq(printLogs.projectId, id)),
+    getFilamentPrices(),
   ])
 
   const filesOut = files.map((f) => {
@@ -85,20 +71,18 @@ export async function getProjectDetail(db: Db, id: string) {
       final: project.finalFileId === f.id,
       filaments: fils,
       grams: Math.round(fils.reduce((s, x) => s + Number(x.grams), 0) * 100) / 100,
-      cost: filamentCost(fils),
+      cost: typedFilamentCost(fils, prices),
       parsed: undefined,
     }
   })
   const reference = filesOut.find(f => f.final) ?? filesOut[0] ?? null
-  const imported = await getImportedProfile(db, id)
+  const imported = await getImportedProfile(db, id, prices)
   const queued = await countQueued(db, id)
-  const stockShort = await getStockShortages(db, reference?.filaments ?? [])
 
   const printsOut = prints.map((p) => {
     const fils = printFils.filter(f => f.printLogId === p.id)
     return {
       ...p,
-      fileLabel: filesOut.find(f => f.id === p.fileId)?.label ?? null,
       filaments: fils,
       grams: Math.round(fils.reduce((s, x) => s + Number(x.grams), 0) * 100) / 100,
       cost: filamentCost(fils),
@@ -111,15 +95,12 @@ export async function getProjectDetail(db: Db, id: string) {
     tags: tagRows,
     images: images.map(i => ({ ...i, url: `/media/${i.path}`, thumbUrl: i.thumbPath ? `/media/${i.thumbPath}` : null })),
     files: filesOut,
-    materials: mats,
     history,
     prints: printsOut,
     spent: Math.round(printsOut.reduce((s, p) => s + p.cost, 0) * 100) / 100,
     imported,
     /** Entries of this project in the print queue. */
     queued,
-    /** Tracked filaments without enough stock for the reference file. */
-    stockShort,
     // Reference file first; otherwise the print profile chosen when importing
     estimate: reference && (reference.grams || reference.estMinutes)
       ? { fileId: reference.id, cost: reference.filaments.length ? reference.cost : null, grams: reference.grams || null, minutes: reference.estMinutes }
@@ -129,21 +110,11 @@ export async function getProjectDetail(db: Db, id: string) {
   }
 }
 
-async function getStockShortages(db: Db, needs: { filamentId: string, grams: string | number }[]) {
-  if (!needs.length) return []
-  const need = new Map<string, number>()
-  for (const n of needs) need.set(n.filamentId, (need.get(n.filamentId) ?? 0) + Number(n.grams))
-  const rows = await db.select().from(filaments).where(inArray(filaments.id, [...need.keys()]))
-  return rows
-    .filter(r => r.stockGrams !== null && Number(r.stockGrams) < need.get(r.id)!)
-    .map(r => ({ filamentId: r.id, type: r.type, colorName: r.colorName, colorHex: r.colorHex, need: Math.round(need.get(r.id)!), have: Math.round(Number(r.stockGrams)) }))
-}
-
 /**
- * Import metadata of a project (platform + chosen print profile with an estimated cost:
- * catalogue price for matching type + colour, default price otherwise).
+ * Import metadata of a project (platform + chosen print profile with an estimated cost,
+ * priced with the PLA / PETG settings).
  */
-export async function getImportedProfile(db: Db, projectId: string) {
+export async function getImportedProfile(db: Db, projectId: string, prices?: FilamentPrices) {
   const [src] = await db.select({
     importer: schema.projectSources.importer,
     externalId: schema.projectSources.externalId,
@@ -155,14 +126,9 @@ export async function getImportedProfile(db: Db, projectId: string) {
   const profile = src.profile as ImportedProfileJson | null
   if (!profile) return { ...src, profile: null }
 
-  const fallback = Number(useRuntimeConfig().defaultFilamentPricePerKg)
-  const catalogue = await db.select({ type: filaments.type, colorHex: filaments.colorHex, pricePerKg: filaments.pricePerKg }).from(filaments)
-  const priced = profile.filaments.map((f) => {
-    const match = catalogue.find(c => c.type.toLowerCase() === f.type.toLowerCase() && c.colorHex.toUpperCase() === f.colorHex.toUpperCase())
-    return { ...f, inCatalogue: !!match, pricePerKg: match ? Number(match.pricePerKg) : fallback }
-  })
-  const cost = priced.length ? filamentCost(priced.map(f => ({ grams: f.grams ?? 0, pricePerKg: f.pricePerKg }))) : null
-  return { ...src, profile: { ...profile, filaments: priced, cost } }
+  const p = prices ?? await getFilamentPrices()
+  const cost = profile.filaments.length ? typedFilamentCost(profile.filaments, p) : null
+  return { ...src, profile: { ...profile, cost } }
 }
 
 interface ImportedProfileJson {

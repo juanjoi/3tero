@@ -7,7 +7,7 @@ export default defineEventHandler(async (event) => {
   const db = useDb()
   const [item] = await db.select().from(schema.printQueue).where(eq(schema.printQueue.id, id))
   if (!item) throw createError({ statusCode: 404, statusMessage: 'No está en la cola' })
-  if (body.fileId) await assertProjectFile(db, item.projectId, body.fileId)
+  if (body.fileId) await assertPrintFile(db, item.projectId, body.fileId)
   await db.update(schema.printQueue).set(body).where(eq(schema.printQueue.id, id))
   return getQueue(db)
 })

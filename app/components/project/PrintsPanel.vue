@@ -1,5 +1,6 @@
 <script setup lang="ts">
-const props = defineProps<{ project: ProjectDetail }>()
+// Rows of print attempts, under the 3MF they were logged from.
+const props = defineProps<{ project: ProjectDetail, prints: ProjectDetail['prints'] }>()
 const emit = defineEmits<{ update: [project: ProjectDetail] }>()
 const onError = useApiError()
 const { upload } = useUpload()
@@ -15,9 +16,11 @@ function meta(p: ProjectDetail['prints'][number]) {
   return [fmtDate(p.printedAt), p.grams ? `${Math.round(p.grams)} g` : null, p.minutes ? formatMinutes(p.minutes) : null].filter(Boolean).join(' · ')
 }
 
+const confirm = useConfirm()
 async function remove(id: string) {
+  if (!await confirm.ask({ title: '¿Borrar la impresión?', text: 'Se borran también sus fotos. No se puede deshacer.', action: 'Borrar', danger: true })) return
   try {
-    emit('update', await $fetch(`/api/projects/${props.project.id}/prints/${id}`, { method: 'DELETE' }))
+    emit('update', await $fetch<ProjectDetail>(`/api/projects/${props.project.id}/prints/${id}`, { method: 'DELETE' }))
   }
   catch (err) { onError(err) }
 }
@@ -40,44 +43,38 @@ async function onPhotos(e: Event) {
 </script>
 
 <template>
-  <div class="flex flex-col">
-    <div v-for="(p, i) in project.prints" :key="p.id" class="flex gap-3">
-      <div class="flex flex-col items-center">
-        <span class="mt-1 size-3 shrink-0 rounded-full" :style="{ background: RESULT_META[p.result].color }" />
-        <span v-if="i < project.prints.length - 1" class="w-0.5 flex-1 bg-accented" />
+  <div class="prints">
+    <div v-for="p in prints" :key="p.id" class="print" :style="{ '--result': RESULT_META[p.result].color }">
+      <div class="print-head">
+        <div class="print-text">
+          <span class="row-title">{{ RESULT_META[p.result].label }}</span>
+          <span class="row-sub">{{ meta(p) }}</span>
+          <ColorSwatches v-if="p.filaments.length" :colors="p.filaments.map(f => f.colorHex)" />
+        </div>
+        <span class="cost">{{ formatEuro(p.cost) }}</span>
+        <button type="button" class="cell-btn" aria-label="Añadir fotos" @click="addPhotos(p.id)"><Icon name="camera" /></button>
+        <button type="button" class="cell-btn danger" aria-label="Borrar la impresión" @click="remove(p.id)"><Icon name="trash-2" /></button>
       </div>
-      <div class="flex min-w-0 flex-1 flex-col gap-1 pb-5">
-        <div class="flex items-start justify-between gap-2">
-          <span class="text-sm font-semibold">{{ p.fileLabel ?? 'Sin fichero' }} · {{ RESULT_META[p.result].label }}</span>
-          <div class="flex items-center gap-1">
-            <span class="text-sm font-semibold">{{ formatEuro(p.cost) }}</span>
-            <UButton icon="i-lucide-camera" size="xs" variant="ghost" color="neutral" aria-label="Añadir fotos" @click="addPhotos(p.id)" />
-            <ConfirmButton size="xs" confirm-label="¿Borrar?" @confirm="remove(p.id)" />
-          </div>
-        </div>
-        <span class="text-xs text-muted">{{ meta(p) }}</span>
-        <ColorSwatches v-if="p.filaments.length" :colors="p.filaments.map(f => f.colorHex)" />
-        <p v-if="p.notes" class="text-sm text-toned">{{ p.notes }}</p>
-        <div v-if="p.images.length" class="mt-1 flex gap-2 overflow-x-auto">
-          <a v-for="img in p.images" :key="img.id" :href="img.url" target="_blank" class="size-16 shrink-0 overflow-hidden rounded-lg">
-            <img :src="img.thumbUrl ?? img.url" alt="Foto de la impresión" class="size-full object-cover">
-          </a>
-        </div>
+      <p v-if="p.notes" class="notes">{{ p.notes }}</p>
+      <div v-if="p.images.length" class="photos">
+        <a v-for="img in p.images" :key="img.id" :href="img.url" target="_blank">
+          <SafeImg :src="img.thumbUrl ?? img.url" alt="Foto de la impresión" size="sm" />
+        </a>
       </div>
     </div>
 
-    <UEmpty
-      v-if="!project.prints.length"
-      icon="i-lucide-printer"
-      title="Sin impresiones"
-      description="Registra cada intento: resultado, gramos reales, tiempo y una foto."
-      size="sm"
-      :actions="[{ label: 'Registrar impresión', icon: 'i-lucide-plus', to: `/projects/${project.id}/print` }]"
-    />
-    <div v-else class="flex justify-between border-t border-default pt-3 text-sm">
-      <span class="text-muted">Total gastado ({{ project.prints.length }} impresión{{ project.prints.length === 1 ? '' : 'es' }})</span>
-      <span class="font-bold">{{ formatEuro(project.spent) }}</span>
-    </div>
-    <input ref="photoInput" type="file" accept="image/*" multiple class="hidden" @change="onPhotos">
+    <input ref="photoInput" type="file" accept="image/*" multiple hidden @change="onPhotos">
   </div>
 </template>
+
+<style scoped>
+.print { border-top: 1px solid var(--border); background: var(--surface-2); box-shadow: inset 3px 0 0 var(--result); }
+.print-head { display: flex; align-items: stretch; min-height: 3rem; }
+.print-text { flex: 1; min-width: 0; display: grid; gap: 0.15rem; align-content: center; padding: 0.5rem 0.75rem 0.5rem 1rem; }
+.cost { align-self: center; padding: 0 0.75rem; font-weight: 800; }
+.print-head .cell-btn { border-left: 1px solid var(--border); }
+.notes { margin: 0; padding: 0 1rem 0.75rem; color: var(--text-muted); white-space: pre-line; }
+.photos { display: flex; gap: 1px; overflow-x: auto; border-top: 1px solid var(--border); background: var(--border); }
+.photos a { flex: none; width: 5rem; height: 5rem; }
+.photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
+</style>

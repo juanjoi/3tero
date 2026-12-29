@@ -1,8 +1,10 @@
-// Model file detection. 3MF parsing (plates, grams, bbox…) arrives in phase 3 (docs/research/bambu-3mf.md).
+// Model file detection: STL and STEP are 3D models; a 3MF can be a model or a sliced print file.
 
-export const MODEL_EXTENSIONS = /\.(stl|3mf)$/i
+export type ModelFormat = 'stl' | '3mf' | 'step'
 
-export function detectModel(originalName: string, head: Buffer): { format: 'stl' | '3mf', kind: 'model' | 'sliced', ext: string } {
+export const MODEL_EXTENSIONS = /\.(stl|3mf|step|stp)$/i
+
+export function detectModel(originalName: string, head: Buffer): { format: ModelFormat, kind: 'model' | 'sliced', ext: string } {
   const name = originalName.toLowerCase()
   if (name.endsWith('.3mf')) {
     // A 3MF is a ZIP container
@@ -15,5 +17,12 @@ export function detectModel(originalName: string, head: Buffer): { format: 'stl'
   if (name.endsWith('.stl')) {
     return { format: 'stl', kind: 'model', ext: '.stl' }
   }
-  throw createError({ statusCode: 415, statusMessage: 'Solo se admiten ficheros STL y 3MF' })
+  if (name.endsWith('.step') || name.endsWith('.stp')) {
+    // STEP (ISO 10303-21) is plain text that starts with this header
+    if (!head.subarray(0, 64).toString('latin1').includes('ISO-10303-21')) {
+      throw createError({ statusCode: 415, statusMessage: 'El STEP no es válido' })
+    }
+    return { format: 'step', kind: 'model', ext: name.endsWith('.stp') ? '.stp' : '.step' }
+  }
+  throw createError({ statusCode: 415, statusMessage: 'Solo se admiten ficheros STL, STEP y 3MF' })
 }

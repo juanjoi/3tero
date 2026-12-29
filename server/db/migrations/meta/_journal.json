@@ -36,6 +36,62 @@
       "when": 1795532868347,
       "tag": "0004_print_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798559030343,
+      "tag": "0005_idea_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798560464374,
+      "tag": "0006_drop_priority",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798560553071,
+      "tag": "0007_drop_project_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798560647824,
+      "tag": "0008_drop_designer_license",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798561623730,
+      "tag": "0009_loose_catalogue",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798564503222,
+      "tag": "0010_drop_materials",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798570130182,
+      "tag": "0011_step_format",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798585477964,
+      "tag": "0012_prints_need_a_3mf",
+      "breakpoints": true
     }
   ]
 }

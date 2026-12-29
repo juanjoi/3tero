@@ -1,8 +1,10 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
+  // The old address of the Filamentos tab (it was Materiales until 2026-12-29), for saved bookmarks.
+  routeRules: { '/materials': { redirect: '/filaments' } },
   compatibilityDate: '2026-11-01',
   devtools: { enabled: true },
-  modules: ['@nuxt/ui', '@vite-pwa/nuxt'],
+  modules: ['@vite-pwa/nuxt'],
   css: ['~/assets/css/main.css'],
 
   // Components are referenced by file name only (no folder prefix)
@@ -16,7 +18,10 @@ export default defineNuxtConfig({
     head: {
       htmlAttrs: { lang: 'es' },
       title: '3tero',
-      meta: [{ name: 'theme-color', content: '#15803D' }],
+      meta: [
+        { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
+        { name: 'theme-color', content: '#2563EB' },
+      ],
       link: [{ rel: 'icon', href: '/favicon.ico' }],
     },
   },
@@ -26,7 +31,7 @@ export default defineNuxtConfig({
     databaseUrl: '',
     dataDir: './.data',
     migrationsDir: './server/db/migrations',
-    /** Price used for filaments auto-created from a 3MF (editable later in the catalogue) */
+    /** €/kg of PLA and PETG until they are saved in Ajustes */
     defaultFilamentPricePerKg: 20,
     /** Self-hosted LibreTranslate URL to translate imported texts to Spanish (ADR 0008). Empty: no translate button */
     translateUrl: '',
@@ -51,8 +56,8 @@ export default defineNuxtConfig({
       short_name: '3tero',
       description: 'Proyectos de impresión 3D',
       lang: 'es',
-      theme_color: '#15803D',
-      background_color: '#F5F7F5',
+      theme_color: '#2563EB',
+      background_color: '#F3F5F9',
       display: 'standalone',
       start_url: '/',
       icons: [

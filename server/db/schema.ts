@@ -5,11 +5,10 @@ import {
   pgTable, pgEnum, uuid, text, integer, numeric, boolean, timestamp, jsonb, primaryKey, index, uniqueIndex, bigint, real,
 } from 'drizzle-orm/pg-core'
 
-export const projectStatus = pgEnum('project_status', ['modeling', 'sliced', 'printed'])
-export const priority = pgEnum('priority', ['low', 'medium', 'high'])
+export const projectStatus = pgEnum('project_status', ['idea', 'modeling', 'sliced', 'printed'])
 export const projectSource = pgEnum('project_source', ['manual', 'makerworld'])
 export const fileKind = pgEnum('file_kind', ['model', 'sliced'])
-export const fileFormat = pgEnum('file_format', ['stl', '3mf'])
+export const fileFormat = pgEnum('file_format', ['stl', '3mf', 'step'])
 export const printResult = pgEnum('print_result', ['success', 'partial', 'failed'])
 
 const timestamps = {
@@ -24,20 +23,13 @@ export const projects = pgTable('projects', {
   title: text().notNull(),
   description: text(),
   status: projectStatus().notNull().default('modeling'),
-  priority: priority().notNull().default('medium'),
   source: projectSource().notNull().default('manual'),
   sourceUrl: text('source_url'),
-  designer: text(),
-  designerUrl: text('designer_url'),
-  license: text(),
-  notes: text(),
   coverImageId: uuid('cover_image_id'),
   finalFileId: uuid('final_file_id'),
-  archivedAt: timestamp('archived_at', { withTimezone: true }),
   ...timestamps,
 }, t => [
   index('projects_status_idx').on(t.status),
-  index('projects_priority_idx').on(t.priority),
   index('projects_title_trgm_idx').using('gin', sql`${t.title} gin_trgm_ops`),
 ])
 
@@ -52,7 +44,7 @@ export const projectImages = pgTable('project_images', {
   createdAt: timestamps.createdAt,
 }, t => [index('project_images_project_idx').on(t.projectId)])
 
-/** Model file iterations (STL / 3MF). Parsed 3MF metadata lives in `parsed`. */
+/** Model file iterations (STL / STEP / 3MF). Parsed 3MF metadata lives in `parsed`. */
 export const projectFiles = pgTable('project_files', {
   id: uuid().primaryKey().defaultRandom(),
   projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
@@ -76,7 +68,7 @@ export const projectFiles = pgTable('project_files', {
   createdAt: timestamps.createdAt,
 }, t => [index('project_files_project_idx').on(t.projectId)])
 
-// ── Catalogue ───────────────────────────────────────────────────────────────
+// ── Catalogue: what there is at home, not linked to projects ────────────────
 
 export const filaments = pgTable('filaments', {
   id: uuid().primaryKey().defaultRandom(),
@@ -84,34 +76,17 @@ export const filaments = pgTable('filaments', {
   brand: text(),
   colorName: text('color_name').notNull(),
   colorHex: text('color_hex').notNull(),
-  pricePerKg: numeric('price_per_kg', { precision: 8, scale: 2 }).notNull(),
-  bambuPresetId: text('bambu_preset_id'), // e.g. GFA00, matches 3MF tray_info_idx
-  /** Grams left in stock (all spools of this filament). NULL = stock not tracked. Prints deduct from it. */
-  stockGrams: numeric('stock_grams', { precision: 10, scale: 2 }),
   ...timestamps,
 })
 
-export const materials = pgTable('materials', {
-  id: uuid().primaryKey().defaultRandom(),
-  category: text().notNull(), // magnets, screws, electronics…
-  name: text().notNull(),
-  spec: text(),
-  url: text(),
-  ...timestamps,
-})
-
+/** Filaments a file uses, as read from the 3MF (or typed by hand): type, colour and grams. */
 export const fileFilaments = pgTable('file_filaments', {
   fileId: uuid('file_id').notNull().references(() => projectFiles.id, { onDelete: 'cascade' }),
-  filamentId: uuid('filament_id').notNull().references(() => filaments.id, { onDelete: 'restrict' }),
   slot: integer().notNull().default(1),
+  type: text().notNull(),
+  colorHex: text('color_hex'),
   grams: numeric({ precision: 8, scale: 2 }).notNull(),
-}, t => [primaryKey({ columns: [t.fileId, t.filamentId, t.slot] })])
-
-export const projectMaterials = pgTable('project_materials', {
-  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
-  materialId: uuid('material_id').notNull().references(() => materials.id, { onDelete: 'restrict' }),
-  quantity: integer().notNull().default(1),
-}, t => [primaryKey({ columns: [t.projectId, t.materialId] })])
+}, t => [primaryKey({ columns: [t.fileId, t.slot] })])
 
 // ── Tags ────────────────────────────────────────────────────────────────────
 
@@ -131,7 +106,8 @@ export const projectTags = pgTable('project_tags', {
 export const printLogs = pgTable('print_logs', {
   id: uuid().primaryKey().defaultRandom(),
   projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
-  fileId: uuid('file_id').references(() => projectFiles.id, { onDelete: 'set null' }),
+  /** The 3MF printed: a print is always logged from one, and goes with it when it is deleted */
+  fileId: uuid('file_id').notNull().references(() => projectFiles.id, { onDelete: 'cascade' }),
   printedAt: timestamp('printed_at', { withTimezone: true }).notNull().defaultNow(),
   result: printResult().notNull(),
   minutes: integer(),
@@ -141,11 +117,13 @@ export const printLogs = pgTable('print_logs', {
 
 export const printLogFilaments = pgTable('print_log_filaments', {
   printLogId: uuid('print_log_id').notNull().references(() => printLogs.id, { onDelete: 'cascade' }),
-  filamentId: uuid('filament_id').notNull().references(() => filaments.id, { onDelete: 'restrict' }),
+  slot: integer().notNull().default(1),
+  type: text().notNull(),
+  colorHex: text('color_hex'),
   grams: numeric({ precision: 8, scale: 2 }).notNull(),
   /** Price per kg at the time of printing, so later price changes don't rewrite history */
   pricePerKg: numeric('price_per_kg', { precision: 8, scale: 2 }).notNull(),
-}, t => [primaryKey({ columns: [t.printLogId, t.filamentId] })])
+}, t => [primaryKey({ columns: [t.printLogId, t.slot] })])
 
 export const printLogImages = pgTable('print_log_images', {
   id: uuid().primaryKey().defaultRandom(),
@@ -161,8 +139,8 @@ export const printLogImages = pgTable('print_log_images', {
 export const printQueue = pgTable('print_queue', {
   id: uuid().primaryKey().defaultRandom(),
   projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
-  /** File to print. NULL: no file yet (or it was deleted), the imported print profile is the reference. */
-  fileId: uuid('file_id').references(() => projectFiles.id, { onDelete: 'set null' }),
+  /** The 3MF to print: only a 3MF can be queued, and its entries go with it when it is deleted */
+  fileId: uuid('file_id').notNull().references(() => projectFiles.id, { onDelete: 'cascade' }),
   copies: integer().notNull().default(1),
   /** Order in the queue (0 = next). Rewritten on every move, so it has no gaps after a move. */
   position: integer().notNull(),

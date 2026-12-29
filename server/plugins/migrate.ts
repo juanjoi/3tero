@@ -2,6 +2,7 @@
 // An advisory lock makes it safe if two instances start at the same time;
 // a failing connection or migration aborts the process so a half-migrated app never
 // serves traffic (the container restart policy retries it).
+import { promises as fs } from 'node:fs'
 import { resolve } from 'node:path'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
@@ -17,6 +18,7 @@ export default defineNitroPlugin(async () => {
     await client.query('SELECT pg_advisory_lock($1)', [LOCK_ID])
     await migrate(drizzle(client), { migrationsFolder: resolve(migrationsDir) })
     console.info('[db] migrations up to date')
+    await removeOrphanProjectDirs(client)
   }
   catch (err) {
     console.error('[db] migration failed, aborting startup', err)
@@ -29,3 +31,13 @@ export default defineNitroPlugin(async () => {
     }
   }
 })
+
+/** Deletes project folders whose project no longer exists (e.g. archived projects removed by a migration). */
+async function removeOrphanProjectDirs(client: PoolClient) {
+  const { rows } = await client.query<{ id: string }>('SELECT id FROM projects')
+  const alive = new Set(rows.map(r => r.id))
+  const dirs = await fs.readdir(resolveDataPath('projects')).catch(() => [] as string[])
+  const orphans = dirs.filter(d => /^[0-9a-f-]{36}$/.test(d) && !alive.has(d))
+  for (const id of orphans) await removeProjectDir(id)
+  if (orphans.length) console.info(`[storage] removed ${orphans.length} folder(s) of deleted projects`)
+}

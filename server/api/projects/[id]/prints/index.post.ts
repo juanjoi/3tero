@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')!
@@ -6,38 +6,29 @@ export default defineEventHandler(async (event) => {
   const db = useDb()
   const project = await getProjectOr404(db, id)
 
-  if (body.fileId) {
-    const [file] = await db.select({ id: schema.projectFiles.id }).from(schema.projectFiles)
-      .where(and(eq(schema.projectFiles.id, body.fileId), eq(schema.projectFiles.projectId, id)))
-    if (!file) throw createError({ statusCode: 400, statusMessage: 'Fichero no válido' })
-  }
+  await assertPrintFile(db, id, body.fileId)
 
-  // Merge repeated filaments and snapshot their current price (history must not change with later prices)
-  const grams = new Map<string, number>()
-  for (const f of body.filaments) if (f.grams > 0) grams.set(f.filamentId, (grams.get(f.filamentId) ?? 0) + f.grams)
-  const prices = grams.size
-    ? await db.select({ id: schema.filaments.id, price: schema.filaments.pricePerKg }).from(schema.filaments)
-      .where(inArray(schema.filaments.id, [...grams.keys()]))
-    : []
-  if (prices.length !== grams.size) throw createError({ statusCode: 400, statusMessage: 'Filamento no válido' })
+  // Snapshot the current price of each filament (history must not change with later prices)
+  const prices = await getFilamentPrices()
+  const used = body.filaments.filter(f => f.grams > 0)
 
   const printId = await db.transaction(async (tx) => {
     const [log] = await tx.insert(schema.printLogs).values({
       projectId: id,
-      fileId: body.fileId ?? null,
+      fileId: body.fileId,
       printedAt: body.printedAt ?? new Date(),
       result: body.result,
       minutes: body.minutes ?? null,
       notes: body.notes ?? null,
     }).returning({ id: schema.printLogs.id })
-    if (prices.length) {
-      await tx.insert(schema.printLogFilaments).values(prices.map(p => ({
-        printLogId: log!.id, filamentId: p.id, grams: String(grams.get(p.id)), pricePerKg: p.price,
+    if (used.length) {
+      await tx.insert(schema.printLogFilaments).values(used.map((f, i) => ({
+        printLogId: log!.id, slot: i + 1, type: f.type, colorHex: f.colorHex, grams: String(f.grams),
+        pricePerKg: String(pricePerKgFor(f.type, prices)),
       })))
-      await adjustStock(tx, [...grams].map(([filamentId, g]) => ({ filamentId, grams: -g })))
     }
     const patch: Partial<typeof schema.projects.$inferInsert> = { updatedAt: new Date() }
-    if (body.markFinal && body.fileId) patch.finalFileId = body.fileId
+    if (body.markFinal) patch.finalFileId = body.fileId
     if (body.markPrinted && project.status !== 'printed') {
       patch.status = 'printed'
       await recordStatus(tx, id, project.status, 'printed')

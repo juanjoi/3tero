@@ -17,7 +17,7 @@ export default defineEventHandler(async (event) => {
     if (filaments) {
       await tx.delete(schema.fileFilaments).where(eq(schema.fileFilaments.fileId, fileId))
       if (filaments.length) {
-        await tx.insert(schema.fileFilaments).values(filaments.map(f => ({ fileId, ...f, grams: String(f.grams) })))
+        await tx.insert(schema.fileFilaments).values(filaments.map((f, i) => ({ fileId, slot: i + 1, ...f, grams: String(f.grams) })))
       }
     }
     if (final !== undefined) {

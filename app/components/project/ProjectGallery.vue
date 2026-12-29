@@ -31,72 +31,103 @@ async function onFiles(e: Event) {
 async function setCover() {
   if (!active.value) return
   try {
-    emit('update', await $fetch(`/api/projects/${props.project.id}`, { method: 'PATCH', body: { coverImageId: active.value.id } }))
+    emit('update', await $fetch<ProjectDetail>(`/api/projects/${props.project.id}`, { method: 'PATCH', body: { coverImageId: active.value.id } }))
     current.value = 0
   }
   catch (err) { onError(err) }
 }
 
+const confirm = useConfirm()
 async function remove() {
   if (!active.value) return
+  if (!await confirm.ask({ title: '¿Borrar esta foto?', action: 'Borrar', danger: true })) return
   try {
-    emit('update', await $fetch(`/api/projects/${props.project.id}/images/${active.value.id}`, { method: 'DELETE' }))
+    emit('update', await $fetch<ProjectDetail>(`/api/projects/${props.project.id}/images/${active.value.id}`, { method: 'DELETE' }))
   }
   catch (err) { onError(err) }
 }
-
 </script>
 
 <template>
-  <div class="relative aspect-[4/3] w-full overflow-hidden bg-elevated md:aspect-[16/9] md:rounded-3xl">
+  <div class="gallery">
     <Transition name="fade" mode="out-in">
-      <img
+      <SafeImg
         v-if="active"
         :key="active.id"
         :src="active.url"
         :alt="project.title"
-        class="size-full object-cover"
+        class="photo"
+        size="lg"
+        label="No se pudo cargar la foto"
         :style="current === 0 ? { viewTransitionName: `cover-${project.id}` } : undefined"
-      >
-      <button v-else type="button" class="size-full" @click="input?.click()">
-        <div class="flex size-full flex-col items-center justify-center gap-2 text-muted">
-          <UIcon name="i-lucide-camera" class="size-10" />
-          <span class="text-sm font-medium">Añadir fotos</span>
-        </div>
+      />
+      <button v-else type="button" class="add-first" aria-label="Añadir fotos" @click="input?.click()">
+        <CoverPlaceholder size="lg" label="Sin fotos · toca para añadir" />
       </button>
     </Transition>
 
-    <div v-if="images.length > 1" class="absolute inset-x-0 bottom-3 flex justify-center gap-1.5">
+    <div v-if="images.length > 1" class="dots">
       <button
         v-for="(img, i) in images"
         :key="img.id"
         type="button"
         :aria-label="`Foto ${i + 1}`"
-        class="h-1.5 rounded-full bg-white/90 shadow transition-all"
-        :class="i === current ? 'w-5 opacity-100' : 'w-1.5 opacity-60'"
+        class="dot"
+        :class="{ on: i === current }"
         @click="current = i"
       />
     </div>
     <template v-if="images.length > 1">
-      <UButton icon="i-lucide-chevron-left" color="neutral" variant="soft" aria-label="Anterior" class="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-default/80" @click="current = (current - 1 + images.length) % images.length" />
-      <UButton icon="i-lucide-chevron-right" color="neutral" variant="soft" aria-label="Siguiente" class="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-default/80" @click="current = (current + 1) % images.length" />
+      <button type="button" class="nav prev" aria-label="Foto anterior" @click="current = (current - 1 + images.length) % images.length">
+        <Icon name="chevron-left" :size="24" />
+      </button>
+      <button type="button" class="nav next" aria-label="Foto siguiente" @click="current = (current + 1) % images.length">
+        <Icon name="chevron-right" :size="24" />
+      </button>
     </template>
 
-    <div class="absolute right-3 top-3 flex gap-2">
-      <!-- Direct photo actions on the hero (no menus) -->
-      <UButton v-if="active && current !== 0" icon="i-lucide-star" color="neutral" variant="soft" class="rounded-xl bg-default/90" aria-label="Usar como portada" @click="setCover" />
-      <ConfirmButton v-if="active" icon="i-lucide-trash-2" confirm-label="¿Borrar foto?" class="rounded-xl bg-default/90" @confirm="remove" />
-      <UButton icon="i-lucide-image-plus" color="neutral" variant="soft" class="rounded-xl bg-default/90" aria-label="Añadir fotos" @click="input?.click()" />
+    <div class="tools">
+      <button v-if="active && current !== 0" type="button" class="tool" aria-label="Usar como portada" title="Usar como portada" @click="setCover">
+        <Icon name="star" :size="20" />
+      </button>
+      <button v-if="active" type="button" class="tool" aria-label="Borrar esta foto" title="Borrar esta foto" @click="remove">
+        <Icon name="trash-2" :size="20" />
+      </button>
+      <button type="button" class="tool" aria-label="Añadir fotos" title="Añadir fotos" @click="input?.click()">
+        <Icon name="image-plus" :size="20" />
+      </button>
     </div>
 
-    <div v-if="uploading" class="absolute inset-x-0 bottom-0 bg-default/90 p-3">
-      <UProgress :model-value="progress" size="sm" />
-    </div>
-    <input ref="input" type="file" accept="image/*" multiple class="hidden" @change="onFiles">
+    <div v-if="uploading" class="uploading"><div class="progress"><span :style="{ width: `${progress}%` }" /></div></div>
+    <input ref="input" type="file" accept="image/*" multiple hidden @change="onFiles">
   </div>
 </template>
 
 <style scoped>
+.gallery { position: relative; aspect-ratio: 4 / 3; overflow: hidden; background: var(--surface-2); }
+.photo { width: 100%; height: 100%; object-fit: cover; }
+.add-first { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+.add-first:hover :deep(.placeholder) { background-color: color-mix(in srgb, var(--accent) 6%, var(--surface-2)); }
+.dots { position: absolute; inset: auto 0 0.75rem 0; display: flex; justify-content: center; gap: 0.35rem; }
+.dot { width: 0.45rem; height: 0.45rem; padding: 0; border: 0; border-radius: 999px; background: #fff; opacity: 0.6; box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); cursor: pointer; transition: width 0.2s ease, opacity 0.2s ease; }
+.dot.on { width: 1.2rem; opacity: 1; }
+.nav, .tool {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  background: rgb(15 20 30 / 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+.nav:hover, .tool:hover { background: rgb(15 20 30 / 0.75); }
+.nav { position: absolute; top: 50%; transform: translateY(-50%); }
+.prev { left: 0; }
+.next { right: 0; }
+/* Photo tools at the bottom right: the top corners hold the page's back, edit and delete */
+.tools { position: absolute; right: 0; bottom: 0; display: flex; gap: 1px; }
+.uploading { position: absolute; inset: auto 0 0 0; padding: 0.6rem; background: color-mix(in srgb, var(--surface) 90%, transparent); }
 .fade-enter-active, .fade-leave-active { transition: opacity .2s ease; }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
 </style>

@@ -101,15 +101,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative size-full">
-    <div ref="container" class="size-full touch-none" />
-    <div v-if="state === 'loading'" class="absolute inset-0 flex items-center justify-center gap-2 text-sm text-muted">
-      <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin" /> Cargando modelo…
-    </div>
-    <div v-else-if="state === 'error'" class="absolute inset-0 flex flex-col items-center justify-center gap-1 p-6 text-center text-sm text-muted">
-      <UIcon name="i-lucide-box" class="size-8" />
+  <div class="viewer-root">
+    <div ref="container" class="canvas" />
+    <div v-if="state === 'loading'" class="overlay"><span class="spinner" /> Cargando modelo…</div>
+    <div v-else-if="state === 'error'" class="overlay column">
+      <Icon name="box" :size="32" />
       No se pudo mostrar el modelo.
-      <span class="text-xs">{{ errorMessage }}</span>
+      <span class="small">{{ errorMessage }}</span>
     </div>
   </div>
 </template>
+
+<style scoped>
+.viewer-root { position: relative; width: 100%; height: 100%; }
+.canvas { width: 100%; height: 100%; touch-action: none; }
+.overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 1.5rem; color: var(--text-muted); text-align: center; font-size: 0.9rem; }
+.overlay.column { flex-direction: column; gap: 0.25rem; }
+</style>

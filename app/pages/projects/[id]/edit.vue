@@ -8,13 +8,9 @@ if (error.value) throw createError({ statusCode: 404, statusMessage: 'Proyecto n
 const initial = computed<Partial<ProjectCreateInput>>(() => ({
   title: project.value!.title,
   description: project.value!.description ?? '',
-  priority: project.value!.priority,
   status: project.value!.status,
   tags: project.value!.tags.map(t => t.name),
   sourceUrl: project.value!.sourceUrl ?? '',
-  designer: project.value!.designer ?? '',
-  license: project.value!.license ?? '',
-  notes: project.value!.notes ?? '',
 }))
 
 async function save({ status: _status, ...data }: ProjectCreateInput) {
@@ -29,11 +25,15 @@ async function save({ status: _status, ...data }: ProjectCreateInput) {
 </script>
 
 <template>
-  <div class="mx-auto flex max-w-2xl flex-col gap-5 px-4 py-5">
-    <div class="flex items-center gap-2">
-      <UButton icon="i-lucide-arrow-left" variant="ghost" color="neutral" aria-label="Volver" @click="$router.back()" />
-      <h1 class="font-display text-2xl font-bold">Editar proyecto</h1>
+  <div class="page">
+    <div class="section-row head">
+      <button type="button" class="cell-btn" aria-label="Volver" @click="$router.back()"><Icon name="arrow-left" :size="22" /></button>
+      <h1 class="section-name">Editar proyecto</h1>
     </div>
     <ProjectForm v-if="project" :initial="initial" submit-label="Guardar" @submit="save" />
   </div>
 </template>
+
+<style scoped>
+.head { position: sticky; top: var(--top-height); z-index: 5; }
+</style>

@@ -3,6 +3,16 @@ export interface FilamentUsage {
   pricePerKg: number | string
 }
 
+/** €/kg for a filament type from the 3MF ("PETG", "PETG HF"… → PETG; everything else → PLA). */
+export function pricePerKgFor(type: string | null | undefined, prices: FilamentPrices): number {
+  return /petg/i.test(type ?? '') ? prices.PETG : prices.PLA
+}
+
+/** Cost in € of filaments by type, priced with the settings. */
+export function typedFilamentCost(items: { type: string | null, grams: number | string | null }[], prices: FilamentPrices): number {
+  return filamentCost(items.map(i => ({ grams: i.grams ?? 0, pricePerKg: pricePerKgFor(i.type, prices) })))
+}
+
 /** Cost in € of the filament used, rounded to cents. Only filament counts (PROJECT_PLAN §3.5). */
 export function filamentCost(items: FilamentUsage[]): number {
   const total = items.reduce((sum, i) => {
