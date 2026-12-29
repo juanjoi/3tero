@@ -9,7 +9,8 @@ Read first, in order: `docs/STATUS.md` (where we are), `docs/PROJECT_PLAN.md` (s
 - Every new config value goes to `.env.example` with a comment.
 - External importers live behind the `ProjectImporter` interface; never bypass anti-bot protections.
 - Respect design tokens in `docs/design/README.md`; animations via transforms/opacity, honour reduced motion.
-- No popups (modals, slide-overs, dropdown menus): inline panels, dedicated pages and `ConfirmButton` — ADR 0006.
+- No modals, slide-overs or dropdown menus: inline panels and dedicated pages — ADR 0006. Destructive actions ask with `useConfirm` — ADR 0009.
+- No UI library: plain CSS with the tokens in `app/assets/css/main.css`, square cells edge to edge like the other house apps; icons inlined in `app/utils/icons.ts` — ADR 0009.
 - At the end of a work session, update `docs/STATUS.md` (done / next / blockers).
 
 ## Commands

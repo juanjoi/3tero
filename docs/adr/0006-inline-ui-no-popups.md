@@ -1,6 +1,6 @@
 # ADR 0006 — Inline UI, no popups
 
-- Status: accepted · 2026-11-21
+- Status: accepted · 2026-11-21 · destructive actions superseded by [ADR 0009](0009-flat-design-shared-with-the-house-apps.md) (confirmation window instead of `ConfirmButton`)
 
 ## Context
 The family uses the app mostly on Android phones. Modal dialogs, slide-overs and dropdown menus were

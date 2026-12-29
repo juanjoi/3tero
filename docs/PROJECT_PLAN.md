@@ -8,12 +8,12 @@
 
 ## 0. Summary
 
-A self-hosted web application, installable as a PWA on Android phones and tablets, to keep the family catalogue of 3D printing projects. Each project gathers everything needed to go from "I want to print this" to "it's printed": photos, model file iterations, materials, estimated cost, priority, status, tags and a log of every print.
+A self-hosted web application, installable as a PWA on Android phones and tablets, to keep the family catalogue of 3D printing projects. Each project gathers everything needed to go from "I want to print this" to "it's printed": photos, model file iterations, materials, estimated cost, status, tags and a log of every print.
 
 Projects come from two sources:
 
 1. **Manual** — models designed or downloaded by the user and uploaded by hand.
-2. **Import** — paste or share (from Android) a MakerWorld URL and the app pre-fills the project with title, description, images, tags, designer and license. The importer is pluggable so other platforms (Printables, Thingiverse…) can be added later.
+2. **Import** — paste or share (from Android) a MakerWorld URL and the app pre-fills the project with title, description, images and tags. The importer is pluggable so other platforms (Printables, Thingiverse…) can be added later.
 
 Guiding principle: **keep it simple**. Single codebase (Nuxt), single container, the existing PostgreSQL server, no authentication for now. The application owns its database schema: migrations run automatically on startup.
 
@@ -50,8 +50,8 @@ Guiding principle: **keep it simple**. Single codebase (Nuxt), single container,
 - Centralise all 3D printing projects (own and imported) in one place for the whole family.
 - Fast capture from Android: share a MakerWorld link or take a photo and it's saved.
 - Iterate on a model: keep several file versions, log each test print, mark the final one.
-- Know at a glance what to print next (priority + status) and what it will cost.
-- Search and filter by text, tags, status, priority and filament.
+- Know at a glance what to print next (status and print queue) and what it will cost.
+- Search and filter by text, tags, status and filament.
 - A modern, animated, clean UI with a clear information hierarchy.
 
 ### Non-goals (for now)
@@ -72,25 +72,25 @@ Guiding principle: **keep it simple**. Single codebase (Nuxt), single container,
 | Description | markdown | optional; imported when available |
 | Gallery | images[] | ordered; one marked as cover |
 | Model files | files[] | STL / 3MF iterations, one can be marked **final** (see §3.3) |
-| Materials | list | filaments (with grams) + other materials (with quantity) |
+| Filaments | list | type, colour and grams per file and per print, from the 3MF (no link to the catalogue since 2026-12-29) |
 | Estimated cost | € | computed from the final file's filament grams (see §3.5) |
-| Priority | enum | `low`, `medium`, `high` |
-| Status | enum | `modeling` → `sliced` → `printed` |
+| ~~Priority~~ | ~~enum~~ | Removed 2026-12-29: not used |
+| Status | enum | `idea` → `modeling` → `sliced` → `printed` |
 | Tags | tag[] | free tags, autocomplete, colour per tag |
 | Source | enum + url | `manual` / `makerworld` / future platforms + original URL |
-| Designer / author | text | attribution |
-| License | text | e.g. CC BY-NC-SA — relevant for imported models |
-| Notes | markdown | tips, lessons learned |
+| ~~Designer / author~~ | ~~text~~ | Removed 2026-12-29: not used (the source link is kept) |
+| ~~License~~ | ~~text~~ | Removed 2026-12-29: not used |
+| ~~Notes~~ | ~~markdown~~ | Removed 2026-12-29: merged into the description |
 | Created / updated | timestamps | |
-| Archived | bool | soft delete instead of hard delete |
+| ~~Archived~~ | ~~bool~~ | Removed 2026-12-29: deleting deletes |
 
 ### 3.2 Materials
-Stored in a reusable **catalogue** so they don't have to be retyped:
+A plain **list of what there is at home**, not linked to projects (simplified 2026-12-29: no prices, stock or per-project quantities):
 
-- **Filament**: type (PLA, PETG, TPU, PLA-CF…), brand, colour name + hex (rendered as swatch), **price per kg (€)**.
-  Per file/print: grams used per filament (up to 4 with AMS lite).
+- **Filament**: type (PLA, PETG, TPU, PLA-CF…), brand, colour name + hex (rendered as swatch).
 - **Other material**: category (magnets, screws, inserts, electronics, motors, glue, bearings…), name/spec (e.g. "M3x8 DIN912", "Magnet 6×3 mm N52"), optional purchase link.
-  Per project: quantity. **No price** — not part of the cost.
+
+Files and prints keep their own filaments (type, colour, grams; up to 4 with AMS lite). Prices live in Ajustes: **€/kg of PLA and PETG**.
 
 ### 3.3 Model files and iterations
 A project holds a **list of model files**, treated as iterations:
@@ -115,7 +115,7 @@ Every physical print attempt is recorded:
 | Field | Notes |
 |---|---|
 | Date | defaults to now |
-| File used | which iteration was printed |
+| File used | the 3MF printed (required; deleting the 3MF deletes its prints) |
 | Result | `success`, `failed`, `partial` |
 | Real grams per filament | defaults from the file's estimate, editable (useful for failed prints) |
 | Real time | optional |
@@ -128,42 +128,44 @@ The log shows the evolution of a project ("v1 failed, v2 ok") and makes the fina
 ### 3.4b Print queue
 An ordered list of what to print next (added 2026-11-24):
 
-- Projects are added **by hand**: "Añadir a la cola" on the project page or as a bulk action.
-- Each item is **project + file to print + copies**. The file defaults to the final one, else the latest
-  sliced one; without files, the print profile chosen when importing is the reference (with its
-  MakerWorld link). A project can be queued several times (e.g. different plates or colours).
+- Projects are added **by hand**: "Añadir a la cola" on the project page.
+- Each item is **project + 3MF to print + copies**. The 3MF defaults to the final one, else the latest
+  sliced one; a project without a 3MF can't be queued (deleting a 3MF removes its entries). A project
+  can be queued several times (e.g. different plates or colours).
 - Reordered with up/down arrows and "first" (touch friendly, no drag & drop); totals of time, grams and cost.
 - "Imprimir" opens the print log page pre-filled with that file; a **successful** print uses up a copy
   (the item leaves the queue with the last one); failed or partial prints keep it.
 
 ### 3.5 Cost estimate
 ```
-cost = Σ over filaments (grams × price_per_kg / 1000)    [€]
+cost = Σ over filaments (grams × price_per_kg(type) / 1000)    [€]
 ```
+- `price_per_kg(type)`: PETG (any type containing "PETG") or PLA (everything else), from Ajustes. Each print stores the price it used.
 - **Estimated cost** of the project = cost of its final file (or latest, if none is final).
 - **Real cost** of each print = cost of the real grams logged.
 - **Total spent** on a project = Σ real cost of all logged prints (failures included).
 
 ### 3.6 Status workflow
 ```
- modeling ──► sliced ──► printed
-     ▲           │           │
-     └───────────┴───────────┘  (moving back is allowed)
+ idea ──► modeling ──► sliced ──► printed
+  ▲          │            │          │
+  └──────────┴────────────┴──────────┘  (moving back is allowed)
 ```
+- `idea` (added 2026-12-29) is for noting an idea before any modelling starts; it is the default for new projects. Imports start in `modeling`.
 - Each change stored in a **status history** (date, from, to).
-- Status is changed from the project detail (stepper) or with bulk actions. A kanban board was built and later dropped (2026-11-22): not useful for a family catalogue.
+- Status is changed from the project detail (stepper); bulk actions were removed (2026-12-29). A kanban board was built and later dropped (2026-11-22): not useful for a family catalogue.
 
 ### 3.7 Lists, search and filters
 - Views: **card grid** (cover image), **compact list**.
-- Full-text search over title, description, notes, tags, designer.
-- Filters: tags (AND/OR), status, priority, source, filament type/colour.
-- Sort: priority, updated, created, cost, title.
-- Group by: tag, status, priority.
+- Full-text search over title, description, tags.
+- Filters: tags (AND/OR), status, source, filament type/colour.
+- Order: last updated first (sort selector removed 2026-12-29).
+- Group by: tag, status.
 - Filter state kept in the URL (bookmarkable, back-button friendly).
 
 ### 3.8 Import (MakerWorld first, pluggable)
 1. User pastes the URL, or shares it from Chrome / the MakerWorld app on Android (**Web Share Target**).
-2. The server picks the importer whose URL pattern matches and extracts: title, description, images, tags, designer, license and, when available, print profile data (time, grams, filaments).
+2. The server picks the importer whose URL pattern matches and extracts: title, description, images, tags and, when available, print profile data (time, grams, filaments).
 3. The user reviews a **pre-filled form** before saving.
 4. Images are **downloaded and stored locally**.
 5. The user picks a **print profile** among those sliced for the A1 mini; it pre-fills estimated grams, time and filaments. Models without an A1 mini profile are imported without one (estimate comes from the uploaded 3MF).
@@ -183,8 +185,8 @@ interface ProjectImporter {
 ```
 
 ### 3.9 Management
-- Create, edit, duplicate, archive, restore, delete permanently.
-- Bulk actions: change status, priority, tags, archive.
+- Create, edit, delete (archive and duplicate removed 2026-12-29).
+- ~~Bulk actions: change status, priority, tags, archive.~~ Removed 2026-12-29: not used.
 
 ---
 
@@ -196,12 +198,12 @@ interface ProjectImporter {
 | 2 | Model file iterations + in-browser 3D viewer (STL/3MF) | MVP ✅ |
 | 3 | Print log + real cost | MVP ✅ |
 | 4 | Status workflow (kanban dropped 2026-11-22) | MVP ✅ |
-| 5 | Search, filters, sort, grouping | MVP ✅ |
+| 5 | Search, filters, grouping (sort selector removed 2026-12-29: the list is always by last updated) | MVP ✅ |
 | 6 | MakerWorld import + Android share target | MVP ✅ |
 | 7 | Auto-extract grams/time/filaments/plates/thumbnails from Bambu 3MF ([research](research/bambu-3mf.md)) | **MVP** ✅ |
-| 8 | Backup / export (ZIP with JSON + files) and restore | v1.x ✅ |
+| 8 | ~~Backup / export (ZIP with JSON + files) and restore~~ | Removed 2026-12-29: backups are done outside the app |
 | 9 | Filament inventory (remaining grams per filament) — "can I print this now?" | v1.x ✅ |
-| 10 | Shopping list from materials of pending projects (filter: high priority) | v1.x ✅ |
+| 10 | ~~Shopping list from materials of pending projects (filter: high priority)~~ | Removed 2026-12-28: not used |
 | 11 | Saved filters / smart collections | v1.x ✅ |
 | 12 | Build-volume check: warn if a model exceeds 180×180×180 mm (mesh bbox / slicer `outside` flag) | MVP ✅ |
 | 13 | Stats dashboard: prints per month, success rate, grams & € spent | ✅ (done early) |
@@ -215,10 +217,10 @@ interface ProjectImporter {
 
 ### 5.1 Principles
 - **Modern and clean**: generous whitespace, few colours, soft shadows, rounded corners, light and dark mode (follows system).
-- **Accent: green** (same family as Bambu Studio, but our own shade): `#15803D` for buttons/text on white (passes WCAG AA with white text), `#DDF4E4` as soft tint. Status colours: modeling blue `#1D4ED8`, sliced violet `#6D28D9`, printed green `#15803D`. Priority: high orange, medium amber, low grey.
-- Typography: **Space Grotesk** for headings and numbers, **Inter** for body.
+- **Accent: blue** `#2563EB` (2026-12-29, ADR 0009; it was green `#15803D`), shared look with the other house apps. Status colours: one blue from whitish to strong — idea `#CBDAF6`, modeling `#9DBCF3`, sliced `#5A8CEC`, printed `#1D4ED8` — shown as a progress bar.
+- Typography: the system rounded sans (2026-12-29; it was Space Grotesk + Inter).
 - Mockups: see [design/README.md](design/README.md).
-- **Clear information hierarchy**: the image and title first, then status/priority, then everything else. Secondary data is progressive (collapsed sections, tabs, tooltips).
+- **Clear information hierarchy**: the image and title first, then status, then everything else. Secondary data is progressive (collapsed sections, tabs, tooltips).
 - **Animated, but purposeful**: motion explains changes (where something came from / went), never decorates for its own sake. Respect `prefers-reduced-motion`.
 - **Mobile-first**: thumb-reachable actions, bottom navigation on phone, side navigation + list/detail split on tablet and desktop.
 
@@ -226,14 +228,14 @@ interface ProjectImporter {
 **Project card (grid)**
 1. Cover image (dominant)
 2. Title
-3. Status badge + priority indicator (coloured dot/bar)
+3. Status badge
 4. Tags (max 2–3 visible, "+n")
 5. Estimated cost and filament swatches (subtle, small)
 
 **Project detail**
-1. Hero: gallery carousel + title + status stepper (modeling → sliced → printed) + priority
+1. Hero: gallery carousel + title + status stepper (idea → modeling → sliced → printed)
 2. Primary actions: change status, log a print, upload iteration
-3. Tabs / sections: **Files** (iterations, 3D preview, final flag) · **Prints** (timeline log) · **Materials** · **Notes** · **Info** (source, designer, license)
+3. Tabs / sections: **Files** (iterations, 3D preview, final flag) · **Prints** (timeline log) · **Description** · **Info** (source link)
 
 **Home**
 - Search bar on top, filter chips below, view switcher (grid / list).
@@ -251,11 +253,10 @@ interface ProjectImporter {
 | 3D viewer | Auto-rotate on open, smooth orbit controls |
 
 ### 5.4 Tooling
-- **Nuxt UI** (Tailwind CSS, Reka UI primitives): accessible components, theming via design tokens, dark mode.
+- **Plain CSS** with design tokens and scoped component styles (2026-12-29, ADR 0009; Nuxt UI + Tailwind before), light/dark from the system.
 - **Vue `TransitionGroup`** with CSS: enter/exit and FLIP reordering of lists.
 - **View Transitions API** (Nuxt `experimental.viewTransition`): page and shared-element transitions.
-- **Iconify** (Lucide / Phosphor) via Nuxt Icon.
-- Typography: one modern sans (e.g. Inter or Geist).
+- **Lucide** icons inlined in `app/utils/icons.ts` (no icon library shipped).
 - Mockups of the main screens before implementing (phase 0).
 
 ---
@@ -276,7 +277,7 @@ interface ProjectImporter {
   Observed sizes: sliced `.gcode.3mf` median 0.7 MB (p90 7 MB, rare outliers up to 175 MB), projects 0.5–2.5 MB, STL < 11 MB. Rough sizing: 100 projects × (4 files × 3 MB + 10 images × 0.5 MB) ≈ **2 GB** → the 20 GB quota leaves ample room.
 - MIME/extension validation; uploads streamed to disk (not buffered in memory).
 - **No auth**: the app is reachable only through the existing proxy, from home or via VPN.
-- **Backups**: two things to back up — the PostgreSQL database (`pg_dump`) and the uploads volume (`/data`). In-app export (ZIP) in v1.x.
+- **Backups**: two things to back up — the PostgreSQL database (`pg_dump`) and the uploads volume (`/data`). Done outside the app (the in-app ZIP export was removed 2026-12-29).
 - **i18n**: Spanish UI, English-ready.
 
 ---
@@ -285,8 +286,8 @@ interface ProjectImporter {
 
 ```
 ┌──────────────────────── Nuxt 4 app (single container) ───────────────────────┐
-│  Frontend (Vue 3, Nuxt UI, motion-v, PWA)   Server (Nitro /server/api)        │
-│  - pages: home (grid/list),                 - REST endpoints                   │
+│  Frontend (Vue 3, plain CSS, PWA)           Server (Nitro /server/api)        │
+│  - pages: home (projects/filaments/queue), - REST endpoints                   │
 │    detail, forms, import, catalogue         - importers (makerworld, …)        │
 │  - three.js STL/3MF viewer                  - 3MF parser (v1.x)                │
 │  - service worker (@vite-pwa/nuxt)          - image processing (sharp)         │
@@ -299,7 +300,7 @@ interface ProjectImporter {
 | Concern | Choice | Rationale |
 |---|---|---|
 | Framework | **Nuxt 4** (Vue 3 + Nitro) | Front + API in one codebase. |
-| UI | **Nuxt UI** + Tailwind | Modern components, tokens, dark mode. |
+| UI | **Plain CSS** with tokens (ADR 0009) | Same flat look as the other house apps, no component library. |
 | Animation | Vue `<Transition>`/`<TransitionGroup>` (CSS, FLIP reordering) + View Transitions API | No extra dependency; `motion-v` was tried and dropped (SSR-rendered items stayed at their `initial` state). |
 | PWA | **@vite-pwa/nuxt** | Manifest, service worker, share target. |
 | DB | **PostgreSQL + Drizzle ORM** (`node-postgres`) | Reuses the existing server; typed schema in TS; SQL migrations versioned in the repo. |
@@ -353,9 +354,9 @@ Schema evolution is fully owned by the application:
 ### Data model
 
 ```
-projects(id, title, description, status, priority, source, source_url,
-         designer, license, notes, cover_image_id, final_file_id,
-         archived_at, created_at, updated_at)
+projects(id, title, description, status, source, source_url,
+         cover_image_id, final_file_id,
+         created_at, updated_at)
 
 project_images(id, project_id, path, thumb_path, position, caption)
 
@@ -364,33 +365,31 @@ project_files(id, project_id, kind[model|sliced], format[stl|3mf], path, size, s
               bbox_x, bbox_y, bbox_z, fits_printer, thumbnail_path,
               parsed jsonb,            -- full parser output, for re-mapping
               created_at)
-project_file_filaments(file_id, filament_id, grams)
+file_filaments(file_id, slot, type, color_hex, grams)
 
-print_logs(id, project_id, file_id, printed_at, result[success|failed|partial],
+print_logs(id, project_id, file_id NOT NULL (a 3MF), printed_at, result[success|failed|partial],
            minutes, notes)
-print_log_filaments(print_log_id, filament_id, grams)
+print_log_filaments(print_log_id, slot, type, color_hex, grams, price_per_kg)
 print_log_images(id, print_log_id, path, thumb_path)
 
 tags(id, name, color)
 project_tags(project_id, tag_id)
 
-filaments(id, type, brand, color_name, color_hex, price_per_kg)
-materials(id, category, name, spec, url)
-project_materials(project_id, material_id, quantity)
+filaments(id, type, brand, color_name, color_hex)          -- list only
 
 status_history(id, project_id, from_status, to_status, changed_at)
-print_queue(id, project_id, file_id, copies, position, notes, created_at)   -- file_id NULL: imported profile
+print_queue(id, project_id, file_id NOT NULL (a 3MF), copies, position, notes, created_at)
 project_sources(project_id, importer, external_id, url, raw jsonb, imported_at)
 settings(key, value)
 ```
 
 ### API sketch
 ```
-GET    /api/projects?q=&tags=&status=&priority=&sort=&page=
+GET    /api/projects?q=&tags=&status=&page=
 POST   /api/projects
 GET    /api/projects/:id
 PATCH  /api/projects/:id
-DELETE /api/projects/:id                    (archive; ?hard=true deletes)
+DELETE /api/projects/:id                    (deletes)
 POST   /api/projects/:id/status
 POST   /api/projects/:id/images             (multipart)
 POST   /api/projects/:id/files              (multipart)
@@ -399,7 +398,7 @@ POST   /api/projects/:id/prints              ({ queueItemId } uses up a copy on 
 GET    /api/queue | POST /api/queue | PATCH/DELETE /api/queue/:id | POST /api/queue/:id/move
 PATCH  /api/projects/:id/prints/:printId
 POST   /api/import                          { url } → draft (not saved)
-GET    /api/tags | /api/filaments | /api/materials   (+ CRUD)
+GET    /api/tags | /api/filaments   (+ CRUD)
 GET    /api/export                          (v1.x)
 GET    /api/health
 ```
@@ -426,11 +425,11 @@ GET    /api/health
 |---|---|---|
 | MakerWorld has **no official public API**; page structure may change; anti-bot protection may block server-side fetches | Import breaks | Importer isolated behind an interface; fallback to manual form pre-filled with the URL |
 | Model downloads on MakerWorld require login | No automatic file download | Import metadata + images; user uploads files manually |
-| MakerWorld **Terms of Service / licenses** | Legal | Private family use only; always store designer, license and source link; never republish |
+| MakerWorld **Terms of Service / licenses** | Legal | Private family use only; always keep the source link (the raw import, with designer and license, stays in `project_sources`); never republish |
 | Bambu 3MF format changes between Bambu Studio versions | Auto-extraction fails | Every key optional, values always editable, tested against BS 1.3→2.9 samples |
 | Malicious/huge 3MF (zip bomb, path traversal) | DoS / file overwrite | Entry/size caps, never use entry names as paths, parse in a worker thread |
-| No authentication | Anyone reaching the URL can edit/delete | Access restricted at the proxy (LAN/VPN/basic auth); soft delete + backups |
-| Large files on the mini PC | Disk usage | Upload limits, thumbnails, easy backup/cleanup of archived projects |
+| No authentication | Anyone reaching the URL can edit/delete | Access restricted at the proxy (LAN/VPN/basic auth); backups outside the app |
+| Large files on the mini PC | Disk usage | Upload limits, thumbnails, delete what is not needed |
 | Heavy animations on low-end devices | Janky UI | GPU-friendly transforms only, reduced-motion support, lazy-load 3D viewer |
 
 ---
@@ -456,7 +455,7 @@ Time available will be scarce and irregular, so the repo must be resumable from 
 | `docs/adr/NNNN-*.md` | Architecture Decision Records: one short file per decision (context, decision, consequences). |
 | `docs/research/` | Spikes: MakerWorld import, Bambu 3MF format. |
 | `docs/design/` | Mockups link, design tokens, UI rules. |
-| `docs/ops/` | Database setup, deployment, backups (phase 1). |
+| `docs/ops/` | Database setup, deployment and backups. |
 | `.env.example` | Every configuration variable, commented. |
 
 Practices: small commits with Conventional Commits; each roadmap phase split into small tasks listed in `STATUS.md`; `docker compose -f docker-compose.dev.yml up` is the only command needed to start developing.
